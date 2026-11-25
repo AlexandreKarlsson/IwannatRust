@@ -8,6 +8,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Sequence diagrams drew their messages as a wobbling curve with the arrow head pointing down:
+  a step between two points on the same row was bent like a step between layers. A step aligned
+  on either axis is now a straight line, so a message runs along its row and its head points at
+  the receiver.
 - `codecast video` filmed the playback speed menu (`1×`) above the caption; render mode now hides
   it with the audio bar.
 - A codecast played from the plan page (`?page=plan`, where a jump from the cast map or a topic

@@ -757,7 +757,8 @@ fn steep(gap: f64, shift: f64) -> f64 {
 }
 
 /// How an edge route is drawn. Layered routes bend only between layers: every step is a cubic
-/// whose ends follow the layout axis (`sideways` = left to right), a straight line when aligned.
+/// whose ends follow the layout axis (`sideways` = left to right), a straight line when its two
+/// points are aligned on either axis.
 /// `backward` routes (around the side) keep their corners; three points make one soft curve.
 pub fn edge_segments(points: &[(f64, f64)], backward: bool, sideways: bool) -> Vec<Seg> {
     let n = points.len();
@@ -793,11 +794,13 @@ pub fn edge_segments(points: &[(f64, f64)], backward: bool, sideways: bool) -> V
     for (i, w) in points.windows(2).enumerate() {
         let (a, b) = (w[0], w[1]);
         let last = i == n - 2;
+        // aligned on either axis: nothing to bend between (a sequence message runs along its
+        // row; curved, it would wobble and its head would point down the layout axis)
+        if (a.0 - b.0).abs() < 0.5 || (a.1 - b.1).abs() < 0.5 {
+            segs.push(Seg::Line(a, b));
+            continue;
+        }
         if sideways {
-            if (a.1 - b.1).abs() < 0.5 {
-                segs.push(Seg::Line(a, b));
-                continue;
-            }
             let dir = if b.0 >= a.0 { 1.0 } else { -1.0 };
             // the last step ends square to the box: a short straight run before the arrow head
             let stub = if last { STUB.min((b.0 - a.0).abs() / 3.0) } else { 0.0 };
@@ -808,10 +811,6 @@ pub fn edge_segments(points: &[(f64, f64)], backward: bool, sideways: bool) -> V
                 segs.push(Seg::Line(e, b));
             }
         } else {
-            if (a.0 - b.0).abs() < 0.5 {
-                segs.push(Seg::Line(a, b));
-                continue;
-            }
             let dir = if b.1 >= a.1 { 1.0 } else { -1.0 };
             let stub = if last { STUB.min((b.1 - a.1).abs() / 3.0) } else { 0.0 };
             let e = (b.0, b.1 - dir * stub);

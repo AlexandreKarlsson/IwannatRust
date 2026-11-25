@@ -899,6 +899,21 @@ mod tests {
     }
 
     #[test]
+    fn messages_are_drawn_straight_across() {
+        use crate::layout::{edge_end, Seg};
+        let (s, _) = seq("a->>+b: one\nb->>c: two\nc-->>b: three\nb-->>-a: back\n");
+        let g = graph(&s, &[], Mode::Diagram);
+        for (id, dir) in [("m1", 1.0), ("m2", 1.0), ("m3", -1.0), ("m4", -1.0)] {
+            let e = g.edges.iter().find(|e| e.id == id).unwrap();
+            let segs = g.segments(e);
+            assert!(matches!(segs[..], [Seg::Line(a, b)] if a.1 == b.1), "{id}: {:?}", segs);
+            // the head points along the row, toward the receiver
+            let (_, (ux, uy)) = edge_end(&segs).unwrap();
+            assert_eq!((ux, uy), (dir, 0.0), "{id}");
+        }
+    }
+
+    #[test]
     fn round_trips_text() {
         let (s, _) = seq("participant a as Alice\na->>+b: hi\nloop again\nb-->>a: yo\nend\n");
         let t = to_text(&s);
