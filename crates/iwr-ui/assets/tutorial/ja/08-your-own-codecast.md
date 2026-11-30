@@ -3,8 +3,8 @@
 | 行 | 働き |
 |---|---|
 | `@ flow:crate::run` | ビューを表示：ここでは `run` の制御フロー |
-| `! crate::run/b2` | アイテム、手順、ファイル、フォルダをハイライト（`! src/store/`） |
-| `= src/main.rs:12` | コードに下線を引く |
+| `` ! crate::run `for t in &tasks` `` | アイテム、手順、ファイル、フォルダをハイライト（`! src/store/`） |
+| `` = crate::run `?` in `parse_all(input)?` `` | コードに下線を引く：バッククォートの中のテキスト。同じものが二つあれば `#2` で二つ目 |
 | `+ files` | パネルを拡大：`files`、`items`、`view`、`source` |
 | `+ search` | アプリの一部を強調：`search`、`player`、`settings`… |
 | `+ zoom` | ハイライトした部分にズーム（または `+ zoom files`、`+ zoom side`…） |

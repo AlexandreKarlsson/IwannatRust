@@ -16,13 +16,21 @@ fn short_doc(it: &Item) -> String {
     it.doc.as_ref().and_then(|d| d.lines().next()).map(|l| format!("  \"{}\"", crate::shorten(l, 90))).unwrap_or_default()
 }
 
-fn block_lines(p: &Project, b: &Block, depth: usize, out: &mut String) {
+/// One line per block of function `it`: its kind, then the quote that points at it (`!` after
+/// the function's path glows it), and what it defines, reads and calls.
+fn block_lines(p: &Project, it: &Item, b: &Block, depth: usize, out: &mut String) {
+    let scope = format!("{} ", it.path);
     for c in &b.children {
         let kind = match c.kind {
             BlockKind::Propagate => "?".to_string(),
             k => format!("{:?}", k).to_lowercase(),
         };
-        let mut line = format!("  b{} {}{:<7}{}", c.id, "  ".repeat(depth), kind, crate::shorten(&c.label, 70));
+        // the quote alone when it is in the function, the whole ref when it is in the file
+        let quote = match crate::anchor::for_block(p, it.id, c) {
+            Some(r) => r.strip_prefix(&scope).map(str::to_string).unwrap_or(r),
+            None => format!("({})", crate::shorten(&c.label, 70)),
+        };
+        let mut line = format!("  {}{:<7} {}", "  ".repeat(depth), kind, quote);
         if !c.defines.is_empty() {
             line.push_str(&format!("  ＋{}", c.defines.join(" ")));
         }
@@ -35,7 +43,7 @@ fn block_lines(p: &Project, b: &Block, depth: usize, out: &mut String) {
         }
         out.push_str(&line);
         out.push('\n');
-        block_lines(p, c, depth + 1, out);
+        block_lines(p, it, c, depth + 1, out);
     }
 }
 
@@ -65,7 +73,7 @@ fn fn_brief(p: &Project, it: &Item, bodies: bool, out: &mut String) {
     out.push_str(&format!("  {}{}\n", it.signature, if facts.is_empty() { String::new() } else { format!("   {}", facts.join(" · ")) }));
     if bodies {
         if let Some(b) = &f.blocks {
-            block_lines(p, b, 0, out);
+            block_lines(p, it, b, 0, out);
         }
     }
 }
@@ -73,7 +81,7 @@ fn fn_brief(p: &Project, it: &Item, bodies: bool, out: &mut String) {
 pub fn build(p: &Project, opts: &BriefOptions) -> String {
     let mut out = String::new();
     out.push_str(&format!("# {}  ({} source files, {} modules, {} functions)\n", p.name, p.files.iter().filter(|f| f.is_code()).count(), p.modules.len(), p.functions().count()));
-    out.push_str("refs: <item path> | <item path>/b<n> (block n) | <file>:<line>[-<line>][:<c1>-<c2>]\nviews: code calls flow arch branches structure types errors\n");
+    out.push_str("refs: <item path> | <item path> `code` (the block or token holding that text: the quotes listed under each fn; `code`#2 the 2nd of identical texts; `?` in `line` a token in a line) | <file> | <file> `code` | <module>\nviews: code calls flow arch branches structure types errors\n");
     out.push_str(&format!("tours: {}\n\n", crate::tours::TOURS.iter().map(|(n, a)| format!("{}{}", n, a.split("  ").next().unwrap_or(""))).collect::<Vec<_>>().join(" ")));
     if let Some(only) = &opts.only {
         let Some(id) = crate::script::resolve(p, only).and_then(|r| r.item) else {

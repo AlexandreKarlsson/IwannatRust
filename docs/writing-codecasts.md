@@ -20,7 +20,7 @@ plan: <one line about it>    optional: its line on the plan page (or write it af
 + files|items|view|source    enlarge that panel (sticky in the part; `+` alone: normal; none: no change)
 + search|player|settings|…   or light up that part of the app (list in codecast.md)
 + zoom [files|side|search|…] or zoom in on what `!` lights up (or on that panel / part)
-= <file>:<line>:<c1>-<c2>    what to underline in the code (this cue only)
+= <scope> `<code>`           what to underline in the code: that text (this cue only)
 ^ <exact text>               popup card with a path, endpoint, command or name (this cue only, never spoken)
 > <node> [<group|node>]      diagrams only: move a node from this cue on (sticky in the part)
 > +<node> -<node>            diagrams only: show a `:::hidden` node / hide one
@@ -40,19 +40,25 @@ Views: `code` `calls` `sequence` `flow` `arch` `branches` `structure` `types` `e
 `@ sequence:crate::run` draws the calls made from `run` in time order (one column per type or module,
 loops and branches as frames, titled by the short `//` comment above them, else their code); `!` on a fn ref glows its activation bar and the arrow into it.
 
-Refs: `crate::run` (item) · `crate::run/b5` (block 5 of `run`, ids from the brief) · `crate::storage`
-(module) · `src/parser.rs` (file; `@ code:src/parser.rs` opens it) · `src/main.rs:49-52` (lines) ·
-`src/main.rs:49:17-44` (columns, 1-based, `c2` inclusive). `crate::` is optional when the name is
-unique. `//` starts a comment line.
+Refs: `crate::run` (item) · `crate::storage` (module) · `src/parser.rs` (file; `@ code:src/parser.rs`
+opens it) · ``crate::run `for t in &tasks` `` (the code holding that text in `run`: `!` glows its
+block, `=` underlines the text; the brief lists a quote for every block) · ``crate::run `?`#2 `` (the
+second of identical texts) · ``crate::run `?` in `parse_all(input)?` `` (a token inside one line) ·
+``deploy.sh `for host in` .. `done` `` (lines from one text to another). Code is quoted, never
+numbered: line numbers and block ids move when lines are added, quotes do not. A quote must be
+found once in its scope (`codecast check` names the lines of the copies: add `#n` or quote more);
+spaces only count between words. More quotes after one scope are more refs:
+``! crate::run `for t in &tasks` `count += 1` ``. `crate::` is optional when the name is unique.
+`//` starts a comment line.
 
 | Subject | `@` | Good `!` targets |
 |---------|-----|------------------|
 | big picture, modules, dependencies | `arch` | module refs |
 | data model, traits, who implements what | `types[:module]` | struct / enum / trait refs |
-| what one function does, step by step | `flow:fn` | `fn/bN` blocks |
-| the same, reading like code | `code:fn` | `fn/bN` blocks (parents open automatically) |
+| what one function does, step by step | `flow:fn` | quoted blocks (``fn `if x > 3` ``) |
+| the same, reading like code | `code:fn` | quoted blocks (parents open automatically) |
 | who calls whom from an entry point | `calls:fn` | fn refs |
-| all the paths through a function | `branches:fn` | `fn/bN` blocks |
+| all the paths through a function | `branches:fn` | quoted blocks |
 | where errors come from and go | `errors[:module]` | fn and error-enum refs |
 | files and impl blocks at a glance | `structure[:module]` | item refs |
 | a tour of the files | `code:<file>` per cue | item refs in that file |
@@ -163,10 +169,10 @@ second asks what the listener would ask, guesses wrong, sums up, or takes over a
 
 ```
 @ flow:crate::parse
-! crate::parse/b1
+! crate::parse `for line in text.lines()`
 We read the file line by line.
 sp: Why not all at once?
-! crate::parse/b2
+! crate::parse `let task = parse_line(line)?;`
 Because one line is one task: we never need to look further.
 sp: So a broken line only loses that one task?
 Exactly, and the next line starts fresh.
@@ -209,8 +215,10 @@ Exactly, and the next line starts fresh.
 10. **Add your own `?`** when the answer is specific to this project ("Why does deploy never run?"),
     one or two per part, answered in two to four sentences readable aloud. Recurring project
     vocabulary goes in `codecast/glossary.md`, not repeated in cues.
-11. **Every ref must exist**: ids from the brief, never invented line numbers. Prefer block refs
-    (`fn/bN`) over line refs; they survive edits.
+11. **Every ref must exist, quoted from the code**: items from the brief, code by the quotes the
+    brief lists or text copied from the source, never line numbers or block ids (they point at
+    other code after the next edit; `codecast check` refuses them). Quote little: a block's head
+    (``fn `if retries > 3` ``), a token in its line for `=` (``fn `?` in `parse(input)?` ``).
 12. **Write code as code**: `parse_all`, `Task::weight`, `&tasks`, `Option<Task>` are spoken
     "parse all", "Task weight", "a reference to tasks", "Option of Task"; the caption shows the real
     token. Never spell for the voice ("parse underscore all"). Backticks are optional for single
@@ -331,7 +339,7 @@ sample: 49 57 52 31 05 00 68 65 6c 6c 6f de ad be ef
 ```
 @ code:crate::proto::read_frame
 | bytes:Frame
-! crate::proto::read_frame/b2 len
+! crate::proto::read_frame `let len` len
 The two bytes after the magic say how long the body is.
 ````
 
@@ -358,7 +366,7 @@ short and real; show it on the cue that talks about it, close it when the subjec
 ```
 @ code:crate::api::post_order
 | example:Order
-! crate::api::post_order/b1 items
+! crate::api::post_order `let order: Order` items
 The shop sends this little parcel. Each item says what and how many.
 |
 ````
@@ -507,13 +515,13 @@ That is the whole map. Now let's follow a run.
 
 ## How a run works
 @ flow:crate::run
-! crate::run/b1
-= src/main.rs:49:41-41
+! crate::run `let tasks`
+= crate::run `?` in `parse_all(input)?`
 First, run hands the input to the parser. Notice the question mark: if parsing fails, run stops here and passes the error to main.
 ? What does run return?
-  = src/main.rs:48:24-46
+  = crate::run `Result<usize, AppError>`
   A Result: Ok with the number of tasks run, or Err with what went wrong. Rust has no exceptions, so a function that can fail says so in its signature.
-! crate::run/b5 crate::run/b6
+! crate::run `for t in &tasks` `storage.save(t.clone())?`
 Then each task is copied into storage, because storage wants to own it and the loop only borrowed it.
 ```
 

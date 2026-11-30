@@ -9,6 +9,7 @@
 //! type relations) → [`model::Project`] → [`views`] (per-mode graphs) → [`layout`]
 //! (positions) → [`guide`] (step-by-step walkthrough).
 
+pub mod anchor;
 pub mod brief;
 pub mod casts;
 pub mod prompt;

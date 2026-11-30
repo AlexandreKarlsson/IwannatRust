@@ -64,7 +64,7 @@ pub fn parse(text: &str) -> Vec<Entry> {
         } else if let Some(v) = t.strip_prefix("@ ") {
             e.show = Some(v.trim().to_string());
         } else if let Some(h) = t.strip_prefix("! ") {
-            e.hl = Some(h.split_whitespace().map(|r| r.to_string()).collect());
+            e.hl = Some(crate::anchor::split_refs(h));
         } else if let Some(c) = t.strip_prefix("= ") {
             e.code = Some(c.trim().to_string());
         } else if t.starts_with("//") || (t.starts_with('#') && !t.starts_with("##")) {

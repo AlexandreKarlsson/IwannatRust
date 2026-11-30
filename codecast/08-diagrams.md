@@ -28,11 +28,11 @@ And now it moves next to the canvas. diagram graph lays the whole thing out agai
 ? Why mermaid and not an icon library?
   Because every model already writes mermaid, so the writing guide needs six lines, not a catalogue of icon names to read on every generation. GitHub renders the same block in the markdown. Emoji in labels do the icons, and the shapes give the colours.
 @ flow:iwr-core::diagram::graph
-! iwr-core::diagram::graph/b6 iwr-core::diagram::graph/b14 iwr-core::diagram::graph/b47
+! iwr-core::diagram::graph `for n in &d.nodes`#1 `for op in ops`#1 `for op in ops`#2
 In code, graph starts by computing the state: the parent of every node from the block, then the moves, then what is hidden, in the order the ops were played.
 sp: How do you lay out a box that has other boxes inside it?
-! iwr-core::diagram::graph/b67
-= crates/iwr-core/src/diagram.rs:785:18-46
+! iwr-core::diagram::graph `let (w, h) = ctx.place(None, d.horizontal);`
+= iwr-core::diagram::graph `ctx.place(None, d.horizontal)`
 Then place lays out the top level. A group is placed by laying out its members first, recursively, and using the result as the group's size, with the layered engine from the previous part.
-! iwr-core::diagram::graph/b97 iwr-core::diagram::graph/b100
+! iwr-core::diagram::graph `for (ei, e) in d.edges.iter().enumerate()` `match ctx.routes.get(&ei)`
 Edges inside one level keep the routes the engine computed; edges that cross a group boundary are drawn straight, border to border. The result is a Graph like any other view, so the canvas does not know it is special.

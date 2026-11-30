@@ -580,8 +580,11 @@ pub fn check_glossary(p: &iwr_core::Project, text: &str) -> Vec<String> {
             }
         }
         for r in e.hl.iter().flatten().chain(e.code.iter()) {
-            if script::resolve(p, r).is_none() {
-                bad.push(format!("{}: unresolved ref `{}`", at, r));
+            match script::resolve_ref(p, r) {
+                Err(e) if r.contains('`') => bad.push(format!("{}: {}", at, e)),
+                Err(_) => bad.push(format!("{}: unresolved ref `{}`", at, r)),
+                Ok(_) if iwr_core::anchor::is_numeric(r) => bad.push(format!("{}: {}", at, script::numeric_problem(p, r))),
+                Ok(_) => {}
             }
         }
     }

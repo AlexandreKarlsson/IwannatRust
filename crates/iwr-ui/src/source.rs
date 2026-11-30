@@ -53,12 +53,15 @@ pub fn shaded(p: &Project, file: FileId) -> Rc<Shaded> {
     s
 }
 
-/// Columns (char range) of `mark` on line `ln`, as the source panes underline it.
+/// Columns (char range) of `mark` on line `ln`, as the source panes underline it. A mark with
+/// columns over several lines (a quoted text split over lines) starts at its column on the
+/// first line and ends at its column on the last.
 pub fn mark_range(mark: Option<Span>, file: FileId, ln: usize, line_len: usize) -> Option<(usize, usize)> {
     match mark.filter(|m| m.file == file && m.contains_line(ln)) {
-        Some(m) if m.col_end > 1 && m.line_start == m.line_end => {
-            let a = m.col_start.saturating_sub(1).min(line_len);
-            Some((a, m.col_end.min(line_len).max(a)))
+        Some(m) if m.col_end > 1 => {
+            let a = if ln == m.line_start { m.col_start.saturating_sub(1).min(line_len) } else { 0 };
+            let b = if ln == m.line_end { m.col_end.min(line_len) } else { line_len };
+            Some((a, b.max(a)))
         }
         Some(_) => Some((0, line_len)),
         None => None,

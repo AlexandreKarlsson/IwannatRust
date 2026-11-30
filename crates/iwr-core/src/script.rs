@@ -10,8 +10,8 @@
 //! ## Part name                a part; users can play one part alone
 //! audio: 01-welcome.mp3       optional recording of this part only ([t] times are then relative to it)
 //! @ flow:crate::run           show <view>[:<ref>]  (sticky)
-//! ! crate::run/b1 crate::run  highlight refs       (sticky; `!` alone clears)
-//! = src/main.rs:49:18-44      underline code       (this cue only)
+//! ! crate::run `let x`       highlight refs       (sticky; `!` alone clears; code is quoted, see [`crate::anchor`])
+//! = crate::run `parse(x)?`    underline that code  (this cue only)
 //! [9.4]                       start time in seconds (audio mode)
 //! times: 0 4.2 9.8            start times of the part's cues in order (written by `codecast voice`); `[t]` wins
 //! audio.ja: 01-welcome_ja.ogg  recording of this part in another language (`codecast voice --lang ja`),
@@ -500,7 +500,7 @@ pub fn parse(text: &str) -> Script {
                 if let Some(rest) = t.strip_prefix("@ ").or_else(|| t.strip_prefix('@').filter(|r| !r.starts_with(' '))) {
                     q.show = Some(rest.trim().to_string());
                 } else if let Some(rest) = t.strip_prefix("! ").or_else(|| (t == "!").then_some("")) {
-                    q.hl = Some(rest.split_whitespace().map(|r| r.to_string()).collect());
+                    q.hl = Some(crate::anchor::split_refs(rest));
                 } else if let Some(rest) = t.strip_prefix("= ") {
                     q.code = Some(rest.trim().to_string());
                 } else if let Some(rest) = t.strip_prefix("| ").or_else(|| (t == "|").then_some("")) {
@@ -608,7 +608,7 @@ pub fn parse(text: &str) -> Script {
             continue;
         }
         if let Some(rest) = t.strip_prefix('!') {
-            pending.hl = Some(rest.split_whitespace().map(|r| r.to_string()).collect());
+            pending.hl = Some(crate::anchor::split_refs(rest));
             continue;
         }
         if let Some(rest) = t.strip_prefix('=') {
@@ -814,7 +814,7 @@ pub fn to_text(s: &Script) -> String {
                 out.push_str(&format!("@ {}\n", v));
             }
             if let Some(h) = &c.hl {
-                out.push_str(&format!("! {}\n", h.join(" ")));
+                out.push_str(&format!("! {}\n", crate::anchor::join_refs(h)));
             }
             if let Some(cd) = &c.code {
                 out.push_str(&format!("= {}\n", cd));
@@ -844,7 +844,7 @@ pub fn to_text(s: &Script) -> String {
                     out.push_str(&format!("  @ {}\n", v));
                 }
                 if let Some(h) = &q.hl {
-                    out.push_str(&format!("  ! {}\n", h.join(" ")));
+                    out.push_str(&format!("  ! {}\n", crate::anchor::join_refs(h)));
                 }
                 if let Some(cd) = &q.code {
                     out.push_str(&format!("  = {}\n", cd));
@@ -1044,6 +1044,10 @@ pub struct Resolved {
     pub module: Option<ModuleId>,
     /// true for block / line refs (highlight what is inside the span), false for whole items
     pub inner: bool,
+    /// the quoted text itself for a ref by text ([`crate::anchor`]): `=` underlines it, while
+    /// `span` is the block `!` glows
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mark: Option<Span>,
 }
 
 pub fn view_of(name: &str) -> Option<Mode> {
@@ -1345,18 +1349,33 @@ fn find_item(p: &Project, path: &str) -> Option<ItemId> {
 
 /// Resolve a ref against the project.
 pub fn resolve(p: &Project, r: &str) -> Option<Resolved> {
+    resolve_ref(p, r).ok()
+}
+
+/// [`resolve`], saying why a ref does not resolve: an unknown item or file, or a quoted text
+/// ([`crate::anchor`]) that is not in its scope or is there more than once without `#n`.
+pub fn resolve_ref(p: &Project, r: &str) -> Result<Resolved, String> {
+    let (scope, anchor) = crate::anchor::split(r)?;
+    let base = resolve_plain(p, scope).ok_or_else(|| format!("unresolved ref `{}`", scope))?;
+    let Some(a) = anchor else { return Ok(base) };
+    let found = crate::anchor::locate(p, &base, scope, &a)?;
+    Ok(Resolved { span: found.glow, item: found.item, module: None, inner: true, mark: Some(found.exact) })
+}
+
+/// A ref without a quoted text: an item, a block, a module, a file, lines.
+fn resolve_plain(p: &Project, r: &str) -> Option<Resolved> {
     let r = r.trim();
     // whole file (any file of the repository)
     if !r.contains(':') && !r.contains("::") {
         if let Some(f) = p.files.iter().find(|f| f.path == r || f.path.ends_with(&format!("/{}", r))) {
             let n = f.content.lines().count().max(1);
-            return Some(Resolved { span: Span { file: f.id, line_start: 1, col_start: 1, line_end: n, col_end: 1 }, item: None, module: None, inner: false });
+            return Some(Resolved { span: Span { file: f.id, line_start: 1, col_start: 1, line_end: n, col_end: 1 }, item: None, module: None, inner: false, mark: None });
         }
     }
     if SourceLang::of_path(r).is_some() && !r.contains(':') {
         let f = p.files.iter().find(|f| f.path == r || f.path.ends_with(&format!("/{}", r)))?;
         let n = f.content.lines().count().max(1);
-        return Some(Resolved { span: Span { file: f.id, line_start: 1, col_start: 1, line_end: n, col_end: 1 }, item: None, module: None, inner: false });
+        return Some(Resolved { span: Span { file: f.id, line_start: 1, col_start: 1, line_end: n, col_end: 1 }, item: None, module: None, inner: false, mark: None });
     }
     // file:line[-line][:c1-c2]: a source file, or any other file of the repository (Terraform, YAML…)
     if let Some((file, rest)) = r.split_once(':') {
@@ -1384,6 +1403,7 @@ pub fn resolve(p: &Project, r: &str) -> Option<Resolved> {
                 item: p.items.iter().filter(|i| i.span.file == f.id && i.span.contains_line(l1) && i.is_callable()).map(|i| i.id).next(),
                 module: None,
                 inner: true,
+                mark: None,
             });
         }
     }
@@ -1400,7 +1420,7 @@ pub fn resolve(p: &Project, r: &str) -> Option<Resolved> {
             p.modules.iter().find(|m| !m.path.contains("::") && m.file.is_some_and(|f| root(&p.files[f].path)))
         })?;
         let span = m.span.or_else(|| m.file.map(|f| Span { file: f, line_start: 1, col_start: 1, line_end: p.files[f].content.lines().count().max(1), col_end: 1 }))?;
-        return Some(Resolved { span, item: None, module: Some(m.id), inner: false });
+        return Some(Resolved { span, item: None, module: Some(m.id), inner: false, mark: None });
     };
     let it = p.item(id);
     match block {
@@ -1413,9 +1433,9 @@ pub fn resolve(p: &Project, r: &str) -> Option<Resolved> {
                 b.children.iter().find_map(|c| find(c, id))
             }
             let blk = find(root, b)?;
-            Some(Resolved { span: blk.span, item: Some(id), module: None, inner: true })
+            Some(Resolved { span: blk.span, item: Some(id), module: None, inner: true, mark: None })
         }
-        None => Some(Resolved { span: it.span, item: Some(id), module: None, inner: false }),
+        None => Some(Resolved { span: it.span, item: Some(id), module: None, inner: false, mark: None }),
     }
 }
 
@@ -1482,8 +1502,8 @@ impl<'a> Track<'a> {
                 self.mode = Some(m);
                 self.diagram = None;
                 if let Some(r) = r {
-                    if resolve(p, r).is_none() {
-                        bad.push(format!("{}: unresolved ref `{}` in `@`", at, r));
+                    if let Some(e) = ref_problem(p, r, "@") {
+                        bad.push(format!("{}: {}", at, e));
                     }
                 }
             }
@@ -1531,10 +1551,10 @@ impl<'a> Track<'a> {
                     }
                 }
                 _ => {
-                    if resolve(p, r).is_none() && resolve_dir(p, r).is_none() {
+                    if let Some(e) = ref_problem(p, r, "!").filter(|_| resolve_dir(p, r).is_none()) {
                         // it may have been meant for the side panel: say what is there
                         let panel = if self.side.is_empty() { String::new() } else { format!(" (in the side panel: {})", self.side.join(" ")) };
-                        bad.push(format!("{}: unresolved ref `{}` in `!`{}", at, r, panel));
+                        bad.push(format!("{}: {}{}", at, e, panel));
                     }
                 }
             }
@@ -1573,6 +1593,54 @@ impl<'a> Track<'a> {
             }
         }
     }
+}
+
+/// Why ref `r` of a `@`, `!` or `=` line does not resolve, if it does not.
+fn ref_problem(p: &Project, r: &str, line: &str) -> Option<String> {
+    match resolve_ref(p, r) {
+        Ok(_) => None,
+        Err(e) if r.contains('`') => Some(format!("{} (`{}` line)", e, line)),
+        Err(_) => Some(format!("unresolved ref `{}` in `{}`", r, line)),
+    }
+}
+
+/// The refs a cue and its answers write by line or block number ([`crate::anchor::is_numeric`]),
+/// each told with the text to write instead.
+fn numeric_refs(p: &Project, c: &Cue) -> Vec<String> {
+    let shows = c.show.iter().chain(c.questions.iter().filter_map(|q| q.show.as_ref())).filter_map(|s| parse_show(s).1);
+    let hls = c.hl.iter().chain(c.questions.iter().filter_map(|q| q.hl.as_ref())).flatten().map(String::as_str);
+    let codes = c.code.iter().chain(c.questions.iter().filter_map(|q| q.code.as_ref())).map(String::as_str);
+    shows.chain(hls).chain(codes).filter(|r| crate::anchor::is_numeric(r) && resolve(p, r).is_some()).map(|r| numeric_problem(p, r)).collect()
+}
+
+/// What to say about a ref written by number: it points at other code once lines move, so
+/// write the text it points at.
+pub fn numeric_problem(p: &Project, r: &str) -> String {
+    match crate::anchor::by_text(p, r) {
+        Some(t) => format!("`{}` points by number and lands on other code once lines move: write {} (`codecast check --fix` does it)", r, t),
+        None => format!("`{}` points by number and lands on other code once lines move: quote the code instead (crate::run `…`)", r),
+    }
+}
+
+/// The refs a written script gives by line or block number, with their location and the text
+/// to write instead. They resolve, but once lines move they point at other code, so `codecast
+/// check` refuses them. Generated scripts (tours, the built-in tour, the tutorial) are made from
+/// the code as it is and may use them.
+pub fn numbered(p: &Project, s: &Script) -> Vec<String> {
+    let mut bad = Vec::new();
+    for part in &s.parts {
+        // the number a cue has once the tours are expanded, as `check` names it
+        let mut n = 0;
+        for c in &part.cues {
+            let at = format!("{} / cue {}", part.name, n + 1);
+            n += match c.tour.as_deref() {
+                Some(t) => crate::tours::generate(p, t, crate::tr::Lang::En).map(|t| t.cues.len()).unwrap_or(0),
+                None => 1,
+            };
+            bad.extend(numeric_refs(p, c).into_iter().map(|e| format!("{}: {}", at, e)));
+        }
+    }
+    bad
 }
 
 /// All refs in a script that do not resolve, with their location.
@@ -1649,10 +1717,8 @@ pub fn check(p: &Project, s: &Script) -> Vec<String> {
                     bad.push(format!("{}: {}", at, e));
                 }
             }
-            if let Some(r) = &c.code {
-                if resolve(p, r).is_none() {
-                    bad.push(format!("{}: unresolved ref `{}` in `=`", at, r));
-                }
+            if let Some(e) = c.code.as_deref().and_then(|r| ref_problem(p, r, "=")) {
+                bad.push(format!("{}: {}", at, e));
             }
             for q in &c.questions {
                 let at = format!("{} / `? {}`", at, q.ask);
@@ -1673,10 +1739,8 @@ pub fn check(p: &Project, s: &Script) -> Vec<String> {
                 if let Some(refs) = &q.hl {
                     qt.hl(p, &at, refs, &mut bad);
                 }
-                if let Some(r) = &q.code {
-                    if resolve(p, r).is_none() {
-                        bad.push(format!("{}: unresolved ref `{}` in `=`", at, r));
-                    }
+                if let Some(e) = q.code.as_deref().and_then(|r| ref_problem(p, r, "=")) {
+                    bad.push(format!("{}: {}", at, e));
                 }
             }
         }

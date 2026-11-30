@@ -16,6 +16,6 @@ sp: And the voice? If the UI only draws, where does the talking come from?
 There is a second road. brief prints the Project as compact text, a person or a model writes a codecast from it, and the player performs that script on top of the views.
 ? Why is the UI kept so dumb?
   Because everything that knows about Rust lives in iwr-core, and iwr-core has to compile without any UI, for wasm. The UI receives finished graphs with coordinates; it never looks at a syntax tree. That is also why the command line can print the same views as text.
-@ flow:iwr-core::analyze_sources
-! iwr-core::analyze_sources/b1 iwr-core::analyze_sources/b2
+@ flow:iwr-core::analyze_sources_with
+! iwr-core::analyze_sources_with `let collected = parse::collect(name, root, files, report);` `resolve::finish(collected, report)`
 In code, the pipeline is two lines. analyze_sources calls parse::collect, then hands the result to resolve::finish. Let's follow each pass.

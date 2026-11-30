@@ -3,6 +3,7 @@ use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
 mod codecast;
+mod fix;
 mod python;
 mod serve;
 mod translate;
@@ -207,6 +208,11 @@ enum Cmd {
         script: PathBuf,
         #[arg(long, default_value = ".")]
         path: PathBuf,
+        /// First write the refs given by line or block number (`src/main.rs:49`,
+        /// `crate::run/b5`) with the code text they point at, each read in the commit its line
+        /// was written in (git), so a ref that already drifted gets its intended code back
+        #[arg(long)]
+        fix: bool,
     },
     /// Print a text summary (items, calls) for debugging
     Summary {
@@ -309,8 +315,15 @@ fn main() -> Result<()> {
             if video::native(&o) { video::run(&script, &o) } else { video::in_docker(&script, &o) }
         }
         Cmd::Translate { script, lang, path, pieces } => if pieces { translate::print_pieces(&script, &path, &lang) } else { translate::run(&script, &path, &lang) },
-        Cmd::Check { path, script } => {
+        Cmd::Check { path, script, fix } => {
             let p = iwr_core::analyze_path(&path)?;
+            if fix {
+                let done = fix::fix(&script, &path, &p)?;
+                println!("{} ref(s) by number now written with text", done.rewritten);
+                for l in &done.left {
+                    println!("  left as it was: {l}");
+                }
+            }
             // the general codecast, then each topic (a `codecast/` with topics only has no general one)
             let mut casts = vec![];
             if codecast::has_general(&script) || !script.is_dir() {
@@ -378,6 +391,7 @@ fn check_cast(p: &iwr_core::Project, script: &std::path::Path) -> Result<bool> {
     let loaded = codecast::load(script)?;
     let s = iwr_core::script::parse(&loaded.text);
     let mut bad = iwr_core::script::check(p, &s);
+    bad.extend(iwr_core::script::numbered(p, &s));
     if let Some(g) = &loaded.glossary {
         bad.extend(codecast::check_glossary(p, g));
     }

@@ -170,17 +170,17 @@ The parser turns text lines into tasks.
 ## Running a task list
 audio: 02-running.mp3                    optional recording of this part only
 @ flow:crate::run
-! crate::run/b1
-= src/main.rs:49:17-44                   underline this code            this cue only
+! crate::run `let tasks`                 glow the code holding that text   sticky
+= crate::run `parser::parse_all(input)`  underline that text            this cue only
 ^ GET /config/wifi                       popup card: shown, never spoken  this cue only
 [12.5] run starts by parsing the input.  optional start time in seconds (recording mode)
-! crate::run/b5 crate::run/b6
+! crate::run `for t in &tasks` `storage.save(t.clone())?`
 Every task is saved, in a loop.
 sp: What if one fails?                   second voice: a cue said by another voice (see Two voices)
 // comment lines are ignored
 architecture_tour                        generated cues, e.g. every module with its `//!` doc (see Tours)
 ? What is a crate?                       question offered under this cue (click → pause, answer, resume)
-  = src/main.rs:49:17-44                 an answer may carry its own @ ! = directives
+  = crate::run `?` in `parse_all(input)?`  an answer may carry its own @ ! = directives
   A crate is one library or program…     answer lines are indented (markdown)
 ```
 
@@ -337,8 +337,8 @@ place, in the Code view and the plan page it docks on the right; on a narrow win
 | `\| chart:Build time` · `\| scene:Ring` | a ```` ```chart ```` or ```` ```scene ```` block, moved by the same `{}` markers as in the view |
 | `\|` | closes the panel |
 
-`!` refs may name the panel's byte fields, diagram nodes, example keys (`"user":`, `user:`, `<user`) or csv columns next to code refs: `! crate::read/b2 len`
-glows block `b2` in the code and field `len` in the strip. An answer may carry its own `|` line.
+`!` refs may name the panel's byte fields, diagram nodes, example keys (`"user":`, `user:`, `<user`) or csv columns next to code refs: ``! crate::read `let len` len``
+glows the `let len` statement in the code and field `len` in the strip. An answer may carry its own `|` line.
 
 **Pointing into a note.** A `| md` page has ids too, and the panel scrolls to what glows:
 
@@ -526,7 +526,7 @@ tall one: its top half). Same stickiness; `+` zooms back out.
 
 ```
 @ flow:crate::run
-! crate::run/b3
+! crate::run `for t in &tasks`
 + zoom
 Here, the loop that saves every task.
 +
@@ -683,11 +683,29 @@ Write for translation either way: short sentences, one idea each, code in backti
 |-----|-------|---------|
 | item path | fn, method, struct, enum, trait, impl (`crate::` optional; unique suffix OK) | `crate::run`, `Task::weight`, `parse_all` |
 | module path | module (scopes module views, glows the module box) | `crate::storage`, `storage` |
-| `<item>/b<n>` | block *n* of that function, ids as printed by `codecast brief` | `crate::run/b5` |
+| ``<scope> `code` `` | the code holding that text in an item, module or file: `!` glows its block (a quoted `//` comment: the statement under it), `=` underlines the text | `` crate::run `for t in &tasks` `` |
+| ``<scope> `code`#n`` | the *n*th of identical texts, in the order of the file | `` crate::run `?`#2 `` |
+| ``<scope> `a` in `b` `` | text `a` inside text `b`: a token of one line | `` crate::run `?` in `parse_all(input)?` `` |
+| ``<scope> `a` .. `b` `` | the lines from `a` to the end of `b` | `` deploy.sh `for host in` .. `done` `` |
 | `<file>` | a whole file (`@ code:src/parser.rs` opens it in the Code view) | `src/parser.rs` |
 | `<folder>/` | a folder of the file tree (`!` only; exact path or unique suffix; the `/` keeps a module of the same name from winning) | `src/storage/`, `storage/` |
-| `<file>:<l>[-<l>]` | source lines | `src/main.rs:49-52` |
-| `<file>:<l>:<c1>-<c2>` | columns on a line (word underline, use with `=`) | `src/main.rs:49:17-44` |
+
+**Code is quoted, never numbered.** A ref points into code by the text it holds, between
+backticks after the item, module or file it is in, so it keeps pointing at the same code when
+lines are added or removed around it. Spaces only count between two words (`foo(a, b)` matches
+`foo(a,b)` and a call split over lines), and a quote that starts or ends with a word matches whole
+words only. A quote must be found **once** in its scope: when the same text is there more than once,
+`codecast check` names the lines and `#2` after the quote says which (`#1` the first, `#2` the
+second, … in the order of the file); quoting more of the line works too. When the code a quote
+names changes, `codecast check` says so and names the line most like it. More quotes after one
+scope in a `!` line are more refs in that scope: ``! crate::run `for t in &tasks` `count += 1` ``.
+A text holding a backtick is quoted with two: ``` `` a`b `` ```.
+
+Refs by number (`src/main.rs:49-52`, `src/main.rs:49:17-44`, `crate::run/b5`, a block id of an
+older brief) still play, but they land on other code as soon as lines move, so `codecast check`
+refuses them in a written script and tells the text to write instead. `codecast check --fix`
+writes them all with text, each read in the commit its line was written in (git), so a ref that
+has already drifted gets its intended code back; the ones whose code has changed since are listed.
 
 Views: `code` `calls` `flow` `arch` `branches` `structure` `types` `errors`. `@ flow:crate::run` opens the
 control flow of `run`; `@ code:crate::run` opens its blocks; `@ types:crate::model` scopes the types
@@ -706,14 +724,15 @@ or variants, traits with implementors, then each function's signature, facts and
 ```
 fn crate::run  src/main.rs:47-67  "Parse the input, schedule the tasks and execute them."
   fn run(input: &str) -> Result<usize, AppError>   Result · 2 loop · 2 branch · 2×?
-  b1 ?      let tasks = parser::parse_all(input)?  ＋tasks  input  → crate::parser::parse_all
-  b2 if     if tasks.is_empty()  tasks
-  b3   return return Err(AppError::Empty)
-  b5 loop   for t in &tasks  ＋t  tasks
-  b6   ?    storage.save(t.clone())?  storage t  → crate::storage::Storage::save
+  ?       `let tasks = parser::parse_all(input)?;`  ＋tasks  input  → crate::parser::parse_all
+  if      `if tasks.is_empty()`  tasks
+    return  `return Err(AppError::Empty)`
+  loop    `for t in &tasks`  ＋t  tasks  → crate::storage::MemoryStorage::save
+    ?       `storage.save(t.clone())?`  storage t  → crate::storage::MemoryStorage::save
 ```
 
-`b<n> <kind> <label> ＋defined used → callee`. Demo crate: ~2.3k tokens with bodies, ~600 without.
+``<kind> `quote` ＋defined used → callee``: the quote after the function's path is the block's
+ref (``! crate::run `for t in &tasks` ``). Demo crate: ~2.3k tokens with bodies, ~600 without.
 `--fn crate::run` prints one function plus the signatures of what it calls and who calls it.
 
 **Writing one:** the Generate page's *Write the script with an AI* card makes the prompt (`iwr_core::prompt`); or give an agent `codecast brief <path> --guide` (the writing guide from

@@ -3,8 +3,8 @@
 | Line | Does |
 |---|---|
 | `@ flow:crate::run` | show a view: here the control flow of `run` |
-| `! crate::run/b2` | light up an item, a step, a file or a folder (`! src/store/`) |
-| `= src/main.rs:12` | underline code |
+| `` ! crate::run `for t in &tasks` `` | light up an item, a step, a file or a folder (`! src/store/`) |
+| `` = crate::run `?` in `parse_all(input)?` `` | underline code: the text between backticks, `#2` for the second of two identical ones |
 | `+ files` | enlarge a panel: `files`, `items`, `view`, `source` |
 | `+ search` | spotlight a part of the app: `search`, `player`, `settings`… |
 | `+ zoom` | zoom in on what is lit up (or `+ zoom files`, `+ zoom side`…) |

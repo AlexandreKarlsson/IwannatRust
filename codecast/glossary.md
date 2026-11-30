@@ -19,7 +19,7 @@ The brief is the compact text print of a project that `codecast brief` produces:
 ## ref
 aliases: refs
 ask: What is a ref?
-A ref is how a codecast names a place in the code: an item path like `crate::run`, a block like `crate::run/b5`, a module, a file, or a file with line and columns. The resolver turns it into a span, and every view glows whatever intersects that span.
+A ref is how a codecast names a place in the code: an item path like `crate::run`, a module, a file, or a piece of code quoted from inside one of them, so it keeps pointing at the same code when lines are added. The resolver turns it into a span, and every view glows whatever intersects that span.
 
 ## view
 aliases: views

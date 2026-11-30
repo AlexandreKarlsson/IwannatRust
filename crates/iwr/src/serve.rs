@@ -193,7 +193,7 @@ fn check_script(project: &Project, script: Option<&Path>) -> Result<()> {
     if let Some(s) = script {
         let loaded = crate::codecast::load(s)?;
         let sc = iwr_core::script::parse(&loaded.text);
-        for b in iwr_core::script::check(project, &sc) {
+        for b in iwr_core::script::check(project, &sc).into_iter().chain(iwr_core::script::numbered(project, &sc)) {
             eprintln!("script: {}", b);
         }
         if let Some(g) = &loaded.glossary {

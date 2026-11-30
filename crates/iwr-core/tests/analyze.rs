@@ -282,7 +282,11 @@ fn script_roundtrip_and_refs() {
     assert!(script::check(&p, &g).is_empty());
     assert_eq!(script::speakable("a `b` **c**\n```rust\nx\n```\n• d"), "a b c d");
     let brief = iwr_core::brief::build(&p, &iwr_core::brief::BriefOptions { only: None, bodies: true, overview: true });
-    assert!(brief.contains("fn crate::main") && brief.contains("b1 ") && brief.contains("trait crate::util::Shape"));
+    assert!(brief.contains("fn crate::main") && brief.contains("trait crate::util::Shape"), "{brief}");
+    // each block is listed with the quote that points at it, and the quote resolves to it
+    let line = brief.lines().find(|l| l.trim_start().starts_with("let ")).unwrap();
+    let q = &line[line.find('`').unwrap()..line.rfind('`').unwrap() + 1];
+    assert!(script::resolve(&p, &format!("crate::main {q}")).is_some(), "{line}");
 }
 
 #[test]
@@ -1236,4 +1240,60 @@ fn only_author_text_of_a_told_script_is_translated() {
     // English is told as before: no marks, nothing told
     let en = src.tell(&p, "en");
     assert!(en.parts[0].cues.iter().all(|c| !c.told && !c.say.contains(iwr_core::tr::OPEN)));
+}
+
+/// Refs by text: `=` underlines the quoted text and `!` glows its block, a text that is there
+/// more than once needs `#n`, and they find the same code after lines are added above it.
+#[test]
+fn refs_by_text() {
+    use iwr_core::script;
+    let demo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/demo");
+    let p = iwr_core::analyze_path(&demo).unwrap();
+    let r = script::resolve(&p, "crate::run `?` in `parser::parse_all(input)?`").unwrap();
+    let m = r.mark.unwrap();
+    assert_eq!((m.line_start, m.col_start, m.line_end, m.col_end), (49, 41, 49, 41));
+    assert!(r.inner && r.span.line_start == 49 && r.item.is_some());
+    // the loop, by its head
+    let r = script::resolve(&p, "crate::run `for t in &tasks`").unwrap();
+    assert_eq!((r.span.line_start, r.span.line_end), (54, 56));
+    // the same text twice: an error naming the lines, until `#n` says which
+    let e = script::resolve_ref(&p, "crate::run `?`").unwrap_err();
+    assert!(e.contains("2 times") && e.contains("lines 49, 55") && e.contains("#1 to #2"), "{e}");
+    assert_eq!(script::resolve(&p, "crate::run `?`#2").unwrap().mark.unwrap().line_start, 55);
+    assert!(script::resolve_ref(&p, "crate::run `?`#3").unwrap_err().contains("only 2"));
+    assert!(script::resolve_ref(&p, "crate::run `nothing like this`").unwrap_err().contains("is not in crate::run"));
+    // code that changed a little: the message names the line most like it
+    let e = script::resolve_ref(&p, "crate::run `for t in tasks.iter()`").unwrap_err();
+    assert!(e.contains("closest: line 54, `for t in &tasks {`"), "{e}");
+    // spaces count between words only; a word only matches a whole word
+    assert!(script::resolve(&p, "crate::run `storage.save( t.clone() )?`").is_some());
+    assert!(script::resolve(&p, "crate::run `ask`").is_none());
+    // a range glows its lines
+    let r = script::resolve(&p, "crate::run `let mut sched` .. `Ok(count)`").unwrap();
+    assert_eq!((r.span.line_start, r.span.line_end), (57, 66));
+    // in a script: `!` keeps a quote with its scope, check reports what a quote misses
+    let s = script::parse("## A\n@ code:crate::run\n! crate::run `for t in &tasks` crate::main\n= crate::run `?`\nx\n");
+    assert_eq!(s.parts[0].cues[0].hl.as_ref().unwrap().len(), 2);
+    let bad = script::check(&p, &s);
+    assert!(bad.len() == 1 && bad[0].contains("2 times") && bad[0].contains("`=` line"), "{bad:?}");
+
+    // lines added above: a ref by text finds the same code, a ref by number does not
+    let src = "fn main() {\n    let a = 1;\n    // one more\n    let b = a + 1;\n    if b > 1 {\n        println!(\"{}\", b);\n    }\n}\n";
+    let p1 = iwr_core::analyze_sources("t", "", vec![("src/main.rs".into(), src.into())]);
+    let p2 = iwr_core::analyze_sources("t", "", vec![("src/main.rs".into(), src.replacen("{\n", "{\n    let z = 0;\n    let y = z;\n", 1))]);
+    let by = |p: &iwr_core::Project, r: &str| script::resolve(p, r).map(|r| (r.span.line_start, r.span.line_end));
+    assert_eq!(by(&p1, "crate::main `if b > 1`"), Some((5, 7)));
+    assert_eq!(by(&p2, "crate::main `if b > 1`"), Some((7, 9)));
+    assert_ne!(by(&p1, "crate::main/b3"), by(&p2, "crate::main/b3").map(|(a, b)| (a - 2, b - 2)));
+    // a quote on a comment glows the statement under it
+    assert_eq!(by(&p1, "crate::main `// one more`"), Some((4, 4)));
+    // refs by number, written with text
+    assert_eq!(iwr_core::anchor::by_text(&p1, "src/main.rs:4:9-9").as_deref(), Some("crate::main `b` in `let b = a + 1;`"));
+    let b3 = iwr_core::anchor::by_text(&p1, "crate::main/b3").unwrap();
+    assert_eq!(by(&p1, &b3), Some((5, 7)), "{b3}");
+    let lines = iwr_core::anchor::by_text(&p1, "src/main.rs:2-4").unwrap();
+    assert_eq!(by(&p1, &lines), Some((2, 4)), "{lines}");
+    let bad = script::numbered(&p1, &script::parse("## A\n! crate::main/b3 crate::main\n= src/main.rs:4:9-9\nx\n"));
+    assert_eq!(bad.len(), 2, "{bad:?}");
+    assert!(bad[0].contains(&b3), "{bad:?}");
 }

@@ -670,7 +670,8 @@ impl State {
             }
             self.hl.set(resolved);
         }
-        self.code_mark.set(code.and_then(|c| script::resolve(p, c)).map(|r| r.span));
+        // a ref by text underlines the quoted text, not the block it glows
+        self.code_mark.set(code.and_then(|c| script::resolve(p, c)).map(|r| r.mark.unwrap_or(r.span)));
         if let Some(m) = *self.code_mark.read() {
             self.selected_span.set(Some(m));
         }
