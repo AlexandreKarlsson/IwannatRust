@@ -479,7 +479,10 @@ nothing of the scene, an object id used by two scenes of a part (a marker finds 
 
 `![alt](img/flow.png)` shows a picture in a note (`| md`), an answer, the glossary, or a scene
 object. Alone in its paragraph it grows with the window: as wide as the panel (past the note's
-text width), never taller than the pane, so it is seen whole; in a scene it scales with the stage. A relative address is a file in the codecast's directory (a topic falls back on its
+text width), never taller than the pane, so it is seen whole. Several pictures in one paragraph
+(`![a](a.png) ![b](b.png)`) stand side by side and shrink by one factor when the row is too wide.
+The figures of a note share the pane's height (two figures: half each), so none is pushed out of
+sight; in a scene it scales with the stage. A relative address is a file in the codecast's directory (a topic falls back on its
 codecast's): `codecast serve` serves it under `/api/codecast/`, `codecast export` copies it to
 `codecast/` beside the recordings, and `codecast check` reports a file that is missing or is not a
 picture (png, jpg, jpeg, gif, webp, svg, avif). `https://` addresses are loaded as they are;

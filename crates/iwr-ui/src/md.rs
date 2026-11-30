@@ -281,11 +281,16 @@ fn drawable(text: &str) -> bool {
 /// One block, with the blocks inside it.
 fn block(b: &Block, cx: &Ctx) -> Element {
     match b {
+        Block::Para(p) if markdown::figure(p) => {
+            // pictures alone in their paragraph are a figure: it grows with the panel, its
+            // pictures side by side (the spaces between them left out)
+            let pics: Vec<Inline> = p.iter().filter(|i| matches!(i, Inline::Image { .. })).cloned().collect();
+            let k = inlines(&pics, cx);
+            rsx! { p { class: "mdfig", for x in k { {x} } } }
+        }
         Block::Para(p) => {
-            // a picture alone in its paragraph is a figure: it grows with the panel
-            let fig = matches!(p.as_slice(), [Inline::Image { src, .. }] if !src.is_empty());
             let k = inlines(p, cx);
-            rsx! { p { class: if fig { "mdfig" } else { "" }, for x in k { {x} } } }
+            rsx! { p { for x in k { {x} } } }
         }
         Block::Heading(level, h) => {
             let id = cx.namer.borrow_mut().heading(h);
@@ -366,6 +371,9 @@ pub fn Markdown(text: String, #[props(default)] page: bool, #[props(default)] al
             document::eval("setTimeout(() => { const e = document.querySelector('.side-note .on'); if (e) e.scrollIntoView({block:'nearest'}); }, 30);");
         }
     });
-    let blocks: Vec<Element> = markdown::parse(&text).iter().map(|b| block(b, &cx)).collect();
-    rsx! { div { class: "md", for b in blocks { {b} } } }
+    let tree = markdown::parse(&text);
+    // the figures one under the other share the height of the pane (`--figs` in the theme)
+    let figs = markdown::figures(&tree).max(1);
+    let blocks: Vec<Element> = tree.iter().map(|b| block(b, &cx)).collect();
+    rsx! { div { class: "md", style: "--figs:{figs}", for b in blocks { {b} } } }
 }

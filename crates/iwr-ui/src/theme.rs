@@ -605,9 +605,14 @@ code { background:var(--panel3); padding:1px 4px; border-radius:4px; font-size:1
 .md hr { border:0; border-top:1px solid var(--border); margin:1.2em 0; }
 .md a { color:var(--accent); text-decoration:none; } .md a:hover { text-decoration:underline; text-underline-offset:3px; }
 .md del { color:var(--muted); } .md img.mdi { max-width:100%; max-height:60vh; height:auto; vertical-align:middle; border-radius:.3em; }
-/* a picture alone in its paragraph fills the width it has and fits in the height of its pane (it
-   shrinks into the middle); a note's top-level one goes past the text's measure to the panel's edge */
-.md p.mdfig img.mdi { display:block; width:100%; max-height:min(60vh, 85cqh); object-fit:contain; }
+/* pictures alone in their paragraph (a figure) fill the width it has, side by side, and fit in the
+   height of their pane: the figures of a page share it (`--figs`, how many), so all are seen whole
+   (a picture shrinks into the middle); a note's top-level figure goes past the text's measure to the
+   panel's edge */
+.md p.mdfig { display:flex; justify-content:center; align-items:center; gap:.6em; }
+.md p.mdfig img.mdi { flex:1 1 0; min-width:0; width:100%; max-height:calc(min(60vh, 85cqh) / var(--figs, 1)); object-fit:contain; }
+/* pictures side by side keep their sizes to one another: too wide, they all shrink by one factor */
+.md p.mdfig img.mdi:not(:only-child) { flex:0 1 auto; width:auto; }
 .side-body { container-type:size; } .blocks-pane { container-type:inline-size; }
 /* the floating panel of a small screen is as tall as what it holds: its width only */
 @media (max-width: 900px) { .side-body { container-type:inline-size; } }

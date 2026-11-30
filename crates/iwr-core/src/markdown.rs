@@ -253,6 +253,35 @@ pub fn plain(inlines: &[Inline]) -> String {
     out
 }
 
+/// Whether a paragraph is a figure: pictures alone in it (spaces and line ends between them).
+pub fn figure(p: &[Inline]) -> bool {
+    let mut pics = 0;
+    for i in p {
+        match i {
+            Inline::Image { src, .. } if !src.is_empty() => pics += 1,
+            Inline::Text(t) if t.trim().is_empty() => {}
+            _ => return false,
+        }
+    }
+    pics > 0
+}
+
+/// How many figures a page shows one under the other: they share the height of its pane.
+/// Of a set of tabs, only one is shown: the one with the most counts.
+pub fn figures(blocks: &[Block]) -> usize {
+    blocks
+        .iter()
+        .map(|b| match b {
+            Block::Para(p) => usize::from(figure(p)),
+            Block::Quote(q) => figures(q),
+            Block::Admonition { blocks, .. } => figures(blocks),
+            Block::List { items, .. } => items.iter().map(|i| figures(&i.blocks)).sum(),
+            Block::Tabs(tabs) => tabs.iter().map(|t| figures(&t.blocks)).max().unwrap_or(0),
+            _ => 0,
+        })
+        .sum()
+}
+
 /// The id of a title: lower case, letters, digits and `_` kept, anything else a `-`
 /// (`Step two` → `step-two`, `` `next_task` `` → `next_task`).
 pub fn slug(text: &str) -> String {
@@ -731,6 +760,17 @@ mod tests {
         assert_eq!(image("[a](b)"), None);
         let t = "see ![a](img/a.png) and ![b](https://x.org/b.png)\n![c](img/a.png) ![e](../up.png) [f](f.png) ![g](img/g.svg \"G\")";
         assert_eq!(image_files(t), vec!["img/a.png".to_string(), "img/g.svg".to_string()]);
+    }
+
+    #[test]
+    fn figures_share_the_pane() {
+        let b = parse("![a](a.png)\n\n![b](b.png) ![c](c.png)\n![d](d.png)\n\nsee ![e](e.png)\n\n> ![f](f.png)\n\n- ![g](g.png)\n\n=== \"One\"\n    ![h](h.png)\n\n    ![i](i.png)\n=== \"Two\"\n    ![j](j.png)\n");
+        let paras: Vec<bool> = b.iter().filter_map(|b| if let Block::Para(p) = b { Some(figure(p)) } else { None }).collect();
+        // pictures side by side are one figure; a picture in a sentence is none
+        assert_eq!(paras, vec![true, true, false]);
+        // 2 + the quote's + the list's + the bigger tab's 2
+        assert_eq!(figures(&b), 6);
+        assert_eq!(figures(&parse("text only")), 0);
     }
 
     #[test]

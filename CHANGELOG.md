@@ -8,6 +8,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A note with two pictures showed only the first: each picture alone in its paragraph could be
+  as tall as the pane, so the second one fell below it. The pictures of a note now share the
+  pane's height, all of them reduced by the same amount, and pictures written in one paragraph
+  stand side by side, shrinking by one factor when the row is too wide.
 - Sequence diagrams drew their messages as a wobbling curve with the arrow head pointing down:
   a step between two points on the same row was bent like a step between layers. A step aligned
   on either axis is now a straight line, so a message runs along its row and its head points at
