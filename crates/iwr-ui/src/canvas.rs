@@ -56,24 +56,32 @@ pub fn Canvas() -> Element {
         }
     };
 
-    // a cue enlarged or shrank a panel: once the resize animation is over, measure the canvas
-    // again and aim the camera at the highlight with the new size
+    // a cue enlarged or shrank a panel, or the window changed size (the panels are shares of
+    // it): once the panels' width animation is over, measure the canvas again and, in a
+    // codecast, aim the camera at the highlight with the new size
+    let mut settle = use_signal(|| 0u32);
     use_effect(move || {
         let _ = *state.focus.read();
-        if state.script.peek().is_none() {
-            return;
-        }
+        let _ = (*state.win_w.read(), *state.win_h.read());
+        let in_cast = state.script.peek().is_some();
+        let n = *settle.peek() + 1;
+        settle.set(n);
         spawn(async move {
             gloo_timers::future::sleep(std::time::Duration::from_millis(480)).await;
+            // a later resize or cue measures again: only the last one aims
+            if *settle.peek() != n {
+                return;
+            }
             // layout size, not the drawn one: a `+ zoom` may be scaling the screen
-            if let Ok(v) = document::eval("const s = document.querySelector('.canvas-wrap svg'); return s ? [s.clientWidth, s.clientHeight] : [];").await {
-                let n: Vec<f64> = v.as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).collect()).unwrap_or_default();
-                if let [w, h] = n[..] {
-                    let (x, y, _, _) = *state.canvas_rect.peek();
+            if let Ok(v) = document::eval("const s = document.querySelector('.canvas-wrap svg'); if (!s) return []; const r = s.getBoundingClientRect(); return [r.left, r.top, s.clientWidth, s.clientHeight];").await {
+                let m: Vec<f64> = v.as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).collect()).unwrap_or_default();
+                if let [x, y, w, h] = m[..] {
                     state.canvas_rect.set((x, y, w, h));
                 }
             }
-            state.camera();
+            if in_cast {
+                state.camera();
+            }
         });
     });
 

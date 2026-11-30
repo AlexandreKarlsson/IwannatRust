@@ -177,6 +177,8 @@ pub struct State {
     pub details_w: Signal<f64>,
     /// window width in px, to turn mouse drags into shares
     pub win_w: Signal<f64>,
+    /// window height in px: with `win_w`, a change makes the canvas measure itself again
+    pub win_h: Signal<f64>,
     /// blocks pane share of the code view, 0.2..0.8
     pub split: Signal<f64>,
     /// active drag: (which, start x, start value)
@@ -498,6 +500,7 @@ fn App() -> Element {
         sidebar_w: Signal::new(SIDEBAR_W),
         details_w: Signal::new(DETAILS_W),
         win_w: Signal::new(1600.0),
+        win_h: Signal::new(900.0),
         split: Signal::new(0.5),
         drag: Signal::new(None),
         animate: Signal::new(false),
@@ -538,14 +541,18 @@ fn App() -> Element {
             }
         }
     });
-    // window width, kept current, so drags in px become shares of the window
+    // window size, kept current, so drags in px become shares of the window and the canvas
+    // measures itself again when the window changes size
     use_future(move || async move {
         let mut ev = document::eval(
-            "dioxus.send(window.innerWidth); window.addEventListener('resize', () => dioxus.send(window.innerWidth));",
+            "const s = () => dioxus.send([window.innerWidth, window.innerHeight]); s(); window.addEventListener('resize', s);",
         );
-        while let Ok(w) = ev.recv::<f64>().await {
-            if w > 0.0 {
-                state.win_w.set(w);
+        while let Ok(v) = ev.recv::<Vec<f64>>().await {
+            if let [w, h] = v[..] {
+                if w > 0.0 && h > 0.0 {
+                    state.win_w.set(w);
+                    state.win_h.set(h);
+                }
             }
         }
     });
