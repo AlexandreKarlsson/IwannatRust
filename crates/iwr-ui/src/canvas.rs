@@ -56,34 +56,41 @@ pub fn Canvas() -> Element {
         }
     };
 
-    // a cue enlarged or shrank a panel, or the window changed size (the panels are shares of
-    // it): once the panels' width animation is over, measure the canvas again and, in a
-    // codecast, aim the camera at the highlight with the new size
-    let mut settle = use_signal(|| 0u32);
-    use_effect(move || {
-        let _ = *state.focus.read();
-        let _ = (*state.win_w.read(), *state.win_h.read());
-        let in_cast = state.script.peek().is_some();
-        let n = *settle.peek() + 1;
-        settle.set(n);
+    // the canvas changed size: a `+` cue enlarged a panel, the details or side panel came or
+    // went (a diagram, an empty selection, a `|` line), the sidebar, the window. A cue aims the
+    // camera before the page takes its new layout, so once the size holds still (the panels'
+    // 0.45s width animation included) measure it again and, in a codecast, aim again, unless
+    // the viewer moved the view since (a press or the wheel on the canvas ends `animate`).
+    let watch_size = move || {
         spawn(async move {
-            gloo_timers::future::sleep(std::time::Duration::from_millis(480)).await;
-            // a later resize or cue measures again: only the last one aims
-            if *settle.peek() != n {
-                return;
-            }
             // layout size, not the drawn one: a `+ zoom` may be scaling the screen
-            if let Ok(v) = document::eval("const s = document.querySelector('.canvas-wrap svg'); if (!s) return []; const r = s.getBoundingClientRect(); return [r.left, r.top, s.clientWidth, s.clientHeight];").await {
-                let m: Vec<f64> = v.as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).collect()).unwrap_or_default();
+            let mut ev = document::eval(
+                "const s = document.querySelector('.canvas-wrap svg'); if (!s) return;
+                 if (window.__iwrCanvasSize) window.__iwrCanvasSize.disconnect();
+                 let t = null;
+                 const ro = new ResizeObserver(() => {
+                     clearTimeout(t);
+                     t = setTimeout(() => {
+                         if (!s.isConnected) { ro.disconnect(); return; }
+                         const r = s.getBoundingClientRect();
+                         dioxus.send([r.left, r.top, s.clientWidth, s.clientHeight]);
+                     }, 120);
+                 });
+                 window.__iwrCanvasSize = ro;
+                 ro.observe(s);",
+            );
+            while let Ok(m) = ev.recv::<Vec<f64>>().await {
                 if let [x, y, w, h] = m[..] {
-                    state.canvas_rect.set((x, y, w, h));
+                    if w > 0.0 && h > 0.0 {
+                        state.canvas_rect.set((x, y, w, h));
+                        if state.script.peek().is_some() && *state.animate.peek() {
+                            state.camera();
+                        }
+                    }
                 }
             }
-            if in_cast {
-                state.camera();
-            }
         });
-    });
+    };
 
     let t = *state.view.read();
     let g = graph.read().clone();
@@ -137,6 +144,7 @@ pub fn Canvas() -> Element {
                 onmounted: move |e| {
                     svg_el.set(Some(e.data()));
                     refresh_rect();
+                    watch_size();
                 },
                 onmousedown: move |e| {
                     let c = e.data().client_coordinates();

@@ -8,6 +8,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- In a codecast, a cue that made the view wider or narrower without changing the `+` panel (a
+  diagram or an empty selection hiding the details panel, a `|` side panel coming or going) left
+  the camera aimed for the old size: the graph or its highlight sat off centre, often on the left
+  half. The canvas now watches its own size and, once it holds still, aims the camera again,
+  unless the viewer has moved the view since the cue.
 - Code was drawn in a proportional font on Linux, in the browser and in `codecast video`: the
   font list had no Linux monospace font, and the Japanese fallback (Noto Sans CJK) came before
   the generic `monospace`. ASCII diagrams in comments came out crooked and lines took a width the
