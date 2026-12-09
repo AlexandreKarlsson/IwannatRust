@@ -8,6 +8,21 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Code was drawn in a proportional font on Linux, in the browser and in `codecast video`: the
+  font list had no Linux monospace font, and the Japanese fallback (Noto Sans CJK) came before
+  the generic `monospace`. ASCII diagrams in comments came out crooked and lines took a width the
+  size calculation did not expect. Code now picks DejaVu Sans Mono, Noto Sans Mono or Liberation
+  Mono before the Japanese fonts, which only fill in the glyphs it lacks.
+- A `+ view` cue squeezed the code panel to 600 px, so the code shrank to its smallest size and
+  long lines wrapped. The panel now keeps the width the file's widest line needs at 11 px, up to
+  half the window, and the view takes the rest.
+- `codecast video` started the voice half a second into the video, and players or speakers that
+  wake up late cut the first word. The first picture is now held one second, silent, before the
+  recording starts (`--lead S`).
+- `codecast video` laid the page out 720 px high at every size, which looked zoomed in: the
+  focused box filled the stage and the code panel wrapped most lines. The page is now laid out as
+  a 1920×1080 browser shows it (4K at twice the pixels; 720p keeps 1280×720), and the subtitle
+  text is a share of the picture's height.
 - A note with two pictures showed only the first: each picture alone in its paragraph could be
   as tall as the pane, so the second one fell below it. The pictures of a note now share the
   pane's height, all of them reduced by the same amount, and pictures written in one paragraph

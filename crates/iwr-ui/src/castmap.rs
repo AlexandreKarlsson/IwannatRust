@@ -191,7 +191,7 @@ pub const CSS: &str = r#"
 .cm-head .spacer { flex:1; }
 .cm-ico { display:inline-flex; padding:8px; border-radius:11px; background:color-mix(in srgb, var(--accent) 14%, transparent); }
 .cm-h { font-size:16px; font-weight:700; }
-.cm-top { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:11px; color:var(--muted); margin-top:2px; word-break:break-all; }
+.cm-top { font-family: var(--mono); font-size:11px; color:var(--muted); margin-top:2px; word-break:break-all; }
 .cm-close { background:none; border:none; color:var(--muted); font-size:15px; padding:6px 9px; border-radius:8px; cursor:pointer; }
 .cm-close:hover { background:var(--panel3); color:var(--text); }
 .cm-scroll { overflow:auto; padding:26px 28px; background: radial-gradient(ellipse at 30% 30%, color-mix(in srgb, var(--accent) 7%, var(--panel2)), var(--panel2) 70%); }
@@ -210,7 +210,7 @@ button.cm-node.cast:disabled { cursor:default; opacity:.55; }
 .cm-node.cast.going { opacity:1 !important; animation: cm-pulse .9s ease-in-out infinite; }
 .cm-node.current { border-color:var(--hi); box-shadow: 0 0 0 2px color-mix(in srgb, var(--hi) 45%, transparent); overflow:visible; }
 .cm-here { position:absolute; top:-9px; right:10px; font-size:9.5px; font-weight:700; letter-spacing:.3px; padding:1px 7px; border-radius:99px; background:var(--hi); color:var(--bg); }
-.cm-folder { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:10.5px; color:var(--muted); }
+.cm-folder { font-family: var(--mono); font-size:10.5px; color:var(--muted); }
 .cm-node.way .cm-folder { font-size:12px; }
 .cm-title { font-size:13px; font-weight:650; }
 .cm-meta { font-size:10.5px; color:var(--muted); font-variant-numeric: tabular-nums; }

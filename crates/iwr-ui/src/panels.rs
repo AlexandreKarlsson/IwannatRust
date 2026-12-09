@@ -305,8 +305,10 @@ pub fn Details() -> Element {
     });
 
     let dw = *state.details_w.read();
+    // the file's widest line (`--cols`): a `+ view` cue leaves the panel room for it
+    let cols = file.map(|f| crate::source::lines_style(&crate::source::shaded(&p, f))).unwrap_or_default();
     rsx! {
-        div { class: "details", style: "width:{dw * 100.0:.2}vw",
+        div { class: "details", style: "width:{dw * 100.0:.2}vw; {cols}",
             div { class: "info",
                 if let Some(info) = &info {
                     h3 { "{info.title} " span { class: "pill", "{info.kind}" } }

@@ -139,7 +139,8 @@ pub fn CodeView() -> Element {
     };
 
     rsx! {
-        div { class: "code-view",
+        // the file's widest line (`--cols`): a `+ view` cue leaves the source pane room for it
+        div { class: "code-view", style: source::lines_style(&shaded),
             onmounted: move |e| {
                 let el = e.data();
                 spawn(async move {

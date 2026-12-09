@@ -50,6 +50,9 @@ pub struct Opts {
     pub force: bool,
     /// Chromium binary (default: `chromium-headless-shell` / `chrome-headless-shell` on `PATH`)
     pub chrome: Option<String>,
+    /// seconds of the first picture, silent, before the recording starts: a player (or an audio
+    /// output waking up) that starts late does not cut the first words
+    pub lead: f64,
     /// seconds held on the last picture after the recording ends
     pub tail: f64,
 }
@@ -214,7 +217,7 @@ pub fn in_docker(script: &Path, o: &Opts) -> Result<()> {
     }
     cmd.args([IMAGE, "video", &script_in, "--path", &path, "--lang", &o.lang]);
     cmd.args(["--fps", &o.fps.to_string(), "--size", &format!("{}x{}", o.width, o.height), "--scale", &o.scale.to_string()]);
-    cmd.args(["--crf", &o.crf.to_string(), "--tail", &o.tail.to_string()]);
+    cmd.args(["--crf", &o.crf.to_string(), "--lead", &o.lead.to_string(), "--tail", &o.tail.to_string()]);
     if !o.voice.is_empty() {
         cmd.args(["--voice", &o.voice]);
     }
@@ -503,26 +506,27 @@ async fn film(browser_ws: &str, url: &str, j: &Job, o: &Opts) -> Result<()> {
         }
     }
 
-    // Start ffmpeg: JPEGs in, the recording laid under them
+    // Start ffmpeg: JPEGs in, the recording laid under them, `lead` seconds in
     let tmp = j.out.with_extension("part.mp4");
+    let delay = (o.lead * 1000.0).round() as u64;
     let mut ff = Command::new("ffmpeg")
         .args(["-loglevel", "error", "-y", "-f", "image2pipe", "-c:v", "mjpeg", "-framerate", &o.fps.to_string(), "-i", "-", "-i"])
         .arg(&j.audio)
         .args(["-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-preset", "medium", "-crf", &o.crf.to_string(), "-pix_fmt", "yuv420p"])
         .args(["-vf", &format!("scale={}:{}", o.width, o.height)])
-        .args(["-c:a", "aac", "-b:a", "160k", "-af", "apad", "-shortest", "-movflags", "+faststart", "-f", "mp4"])
+        .args(["-c:a", "aac", "-b:a", "160k", "-af", &format!("adelay={delay}:all=1,apad"), "-shortest", "-movflags", "+faststart", "-f", "mp4"])
         .arg(&tmp)
         .stdin(Stdio::piped())
         .spawn()
         .context("starting ffmpeg")?;
     let mut pipe = ff.stdin.take().unwrap();
-    let frames = ((j.duration + o.tail) * o.fps as f64).ceil() as usize;
+    let frames = ((o.lead + j.duration + o.tail) * o.fps as f64).ceil() as usize;
     let started = Instant::now();
     let mut last_report = Instant::now();
     let mut last: Option<Vec<u8>> = None;
-    // Film every frame: set the time, run one frame, draw it
+    // Film every frame: set the time, run one frame, draw it (the first picture while the lead lasts)
     for i in 0..frames {
-        let t = (i as f64 / o.fps as f64).min(j.duration);
+        let t = (i as f64 / o.fps as f64 - o.lead).clamp(0.0, j.duration);
         cdp.eval(&format!("window.__codecastTime({t:.4})")).await?;
         // a frame with nothing new to draw comes back empty: repeat the previous picture
         let img = match fr.step(&mut cdp, true).await? {
@@ -548,6 +552,6 @@ async fn film(browser_ws: &str, url: &str, j: &Job, o: &Opts) -> Result<()> {
         bail!("ffmpeg failed ({st})");
     }
     std::fs::rename(&tmp, &j.out)?;
-    eprintln!("  ✔ {} ({:.0} s of video in {:.0} s)", j.out.display(), j.duration + o.tail, started.elapsed().as_secs_f64());
+    eprintln!("  ✔ {} ({:.0} s of video in {:.0} s)", j.out.display(), o.lead + j.duration + o.tail, started.elapsed().as_secs_f64());
     Ok(())
 }

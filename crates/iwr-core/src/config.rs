@@ -184,7 +184,8 @@ pub struct Video {
     /// picture size: a preset (`4k`, `1440p`, `1080p`, `720p`) or `WIDTHxHEIGHT`
     pub size: Option<String>,
     pub fps: Option<u32>,
-    /// device pixel ratio (default: height / 720, so the page is laid out at 720 px high)
+    /// device pixel ratio (default: height / 1080 and at least 1, so the page is laid out as a
+    /// full-HD browser shows it)
     pub scale: Option<f64>,
     /// x264 quality, lower = better and bigger
     pub crf: Option<u32>,

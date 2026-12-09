@@ -21,7 +21,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 FROM debian:trixie-slim
 RUN apt-get update \
  && apt-get install -y --no-install-recommends chromium-headless-shell ffmpeg ca-certificates \
-      fonts-noto-core fonts-noto-mono fonts-noto-cjk fonts-noto-color-emoji \
+      fonts-noto-core fonts-noto-mono fonts-noto-cjk fonts-noto-color-emoji fonts-dejavu-core \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=build /usr/local/bin/codecast /usr/local/bin/codecast
 # a non-root user (`docker run --user`) still needs a writable home for Chromium's profile

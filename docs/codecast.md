@@ -106,7 +106,7 @@ accent = "#ff7a00"        # also: bg, panel, panel2, panel3, border, text, muted
 [video]                   # `codecast video` defaults; its flags win
 size = "4k"               # 4k (default), 1440p, 1080p, 720p or WIDTHxHEIGHT
 fps = 30
-scale = 3.0               # device pixel ratio (default: height / 720: the same layout at every size)
+scale = 2.0               # device pixel ratio (default: height / 1080, at least 1: a full-HD layout, sharper at 4K)
 crf = 18                  # x264 quality, lower = better and bigger
 sub = "en"                # subtitle band under the picture (default: none, the stage fills the video)
 ```
