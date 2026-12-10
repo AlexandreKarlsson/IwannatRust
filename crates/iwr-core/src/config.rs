@@ -25,6 +25,7 @@
 //! [video]                    # `codecast video` defaults (its flags win)
 //! size = "4k"                # 4k | 1440p | 1080p | 720p | WIDTHxHEIGHT
 //! sub = "en"                 # subtitles under the picture (default: none)
+//! cc = ["en", "ja"]          # subtitle tracks the viewer turns on (default: the voice's language)
 //! join = true                # also one MP4 of the whole codecast, a chapter per part
 //! card = 2.5                 # seconds of the title card before each part (default 2.5; 0: none)
 //! ```
@@ -193,6 +194,9 @@ pub struct Video {
     pub crf: Option<u32>,
     /// language of the subtitles under the picture (none by default: the stage fills the video)
     pub sub: Option<String>,
+    /// languages of the subtitle tracks in the MP4, which the viewer turns on in their player
+    /// (default: the language of the voice; `[]`: none)
+    pub cc: Option<Vec<String>>,
     /// also join the parts' videos into one MP4 of the whole codecast, a chapter per part
     pub join: Option<bool>,
     /// seconds of the title card (the part's number and name) before each part (default
@@ -332,6 +336,7 @@ impl Config {
             line("scale", v.scale.map(|r| format!("{:?}", r)));
             line("crf", v.crf.map(|n| n.to_string()));
             line("sub", v.sub.as_deref().map(q));
+            line("cc", v.cc.as_ref().map(|l| format!("[{}]", l.iter().map(|c| q(c)).collect::<Vec<_>>().join(", "))));
             line("join", v.join.map(|b| b.to_string()));
             line("card", v.card.map(|r| format!("{:?}", r)));
         }
@@ -393,6 +398,9 @@ impl Config {
         if let Some(l) = v.sub.as_deref().filter(|l| crate::i18n::lang(l).is_none()) {
             bad.push(format!("video.sub: unknown lang `{}`", l));
         }
+        for l in v.cc.iter().flatten().filter(|l| crate::i18n::lang(l).is_none()) {
+            bad.push(format!("video.cc: unknown lang `{}`", l));
+        }
         if let Some(c) = v.card.filter(|c| !(0.0..=VIDEO_CARD_MAX).contains(c)) {
             bad.push(format!("video.card {} out of 0..{}", c, VIDEO_CARD_MAX));
         }
@@ -415,6 +423,9 @@ mod tests {
         assert_eq!(bad.problems().len(), 4, "{:?}", bad.problems());
         assert_eq!(Config::from_toml("rec_voice = \"heart and adam\"").unwrap().problems().len(), 1);
         assert_eq!(Config::from_toml("[video]\nsize = \"8x8\"\nsub = \"xx\"\ncard = 11.0\n").unwrap().problems().len(), 3);
+        let cc = Config::from_toml("[video]\ncc = [\"en\", \"ja\", \"xx\"]\n").unwrap();
+        assert_eq!(cc.problems(), vec!["video.cc: unknown lang `xx`".to_string()]);
+        assert!(cc.to_toml().contains("cc = [\"en\", \"ja\", \"xx\"]\n"), "{}", cc.to_toml());
     }
 
     #[test]
@@ -432,7 +443,7 @@ mod tests {
         c.fonts.title = Some("fonts/My Font.ttf".into());
         c.colors.insert("hl-bg".into(), "#112233".into());
         c.colors.insert("accent".into(), "rgb(1, 2, 3)".into());
-        c.video = Video { size: Some("1440p".into()), fps: Some(60), scale: Some(2.0), crf: Some(18), sub: Some("ja".into()), join: Some(true), card: Some(2.5) };
+        c.video = Video { size: Some("1440p".into()), fps: Some(60), scale: Some(2.0), crf: Some(18), sub: Some("ja".into()), cc: Some(vec!["en".into(), "ja".into()]), join: Some(true), card: Some(2.5) };
         let back = Config::from_toml(&c.to_toml()).unwrap();
         assert_eq!(back, c, "{}", c.to_toml());
         assert_eq!(Config::from_toml(&Config::default().to_toml()).unwrap(), Config::default());

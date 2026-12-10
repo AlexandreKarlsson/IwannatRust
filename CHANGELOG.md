@@ -58,6 +58,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `codecast video`: subtitle tracks in the MP4, which the viewer turns on in their player
+  (none shows by itself, nothing is drawn in the picture): the captions, a track per language,
+  timed by the recording's cues and cut into subtitles of up to two lines. One in the voice's
+  language by default; `--cc en,ja` / `[video] cc = ["en", "ja"]` choose them, `--cc none` turns
+  them off. Translations come from `translations/<lang>.json` and the cache, as the player's
+  subtitles. Changing them does not film again (the tracks are swapped in seconds); the joined
+  video carries them too.
 - `codecast video --join` (`[video] join = true`): also one MP4 of the whole codecast or topic,
   named after its folder, the parts end to end with a chapter each that players list and jump
   to, and a `.chapters.txt` of `0:00 Name` lines for a video description. The parts' videos

@@ -46,7 +46,7 @@ https://github.com/user-attachments/assets/REPLACE-WITH-NEW-VIDEO
   play at 0.75× to 2×.
 - 🇯🇵 **English and 日本語**: interface, built-in tours and tutorial, plus subtitles in a second language.
 - 🌐 **Share it**: a static site (`codecast export`) or MP4s (`codecast video`: one per part, or
-  one per codecast with a chapter per part), in 32 themes and 31 fonts.
+  one per codecast with a chapter per part, subtitle tracks to turn on), in 32 themes and 31 fonts.
 - 🦀 **Rust, C, C++, Go and shell scripts**, mixed in one project if you like.
 
 No codecast yet? The built-in tour explains any project from its code.

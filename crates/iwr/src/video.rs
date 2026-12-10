@@ -39,6 +39,8 @@ pub struct Opts {
     pub lang: String,
     /// language of the subtitles under the picture (`""`: none, the stage fills the video)
     pub sub: String,
+    /// languages of the subtitle tracks, which the viewer turns on in their player (empty: none)
+    pub cc: Vec<String>,
     /// part numbers to film, 1-based (empty: all)
     pub parts: Vec<usize>,
     pub fps: u32,
@@ -77,6 +79,8 @@ struct Job {
     out: PathBuf,
     /// what it is filmed with, kept in its `comment` tag
     stamp: String,
+    /// its subtitle tracks, added once it is filmed
+    tracks: Vec<crate::cc::Track>,
 }
 
 /// Film the parts of the codecast at `script` (a `codecast/` directory or a single file).
@@ -106,12 +110,33 @@ pub fn run(script: &Path, o: &Opts) -> Result<()> {
         which(bin).ok_or_else(|| anyhow!("{bin} not found on PATH (without --chrome, codecast video films in Docker when ffmpeg is missing)"))?;
     }
 
+    // the subtitle tracks' text, every cue of every part, per language
+    let names = match o.cc.iter().any(|l| l != "en") {
+        true => iwr_core::i18n::names(&iwr_core::analyze_path(&o.path)?),
+        false => Default::default(),
+    };
+    let mut cc_texts = vec![];
+    for l in &o.cc {
+        let t = crate::cc::texts(&s, l, &names, &crate::codecast::script_dir(script))?;
+        let (have, total) = (t.iter().flatten().filter(|c| c.is_some()).count(), s.parts.iter().map(|p| p.cues.len()).sum::<usize>());
+        if have == 0 {
+            eprintln!("no {l} subtitle track: no {l} text yet (translate it: codecast translate {} --lang {l}, or write translations/{l}.json)", script.display());
+            continue;
+        }
+        if have < total {
+            eprintln!("{l} subtitle track: {} of {total} cues have no translation yet, no subtitle there", total - have);
+        }
+        cc_texts.push((l.clone(), t));
+    }
+    let pre = o.card + o.lead;
+
     let part_stems: Vec<String> = std::fs::read_dir(&loaded.dir)
         .map(|d| d.filter_map(|e| e.ok()?.file_name().into_string().ok()?.strip_suffix(".md").map(str::to_string)).collect())
         .unwrap_or_default();
     let mut jobs = vec![];
-    // with --join: every part's video, in order, and why the parts cannot be joined
+    // with --join: every part's video, in order, its subtitle tracks, and why the parts cannot be joined
     let mut films: Vec<PathBuf> = vec![];
+    let mut film_tracks: Vec<Vec<crate::cc::Track>> = vec![];
     let mut unjoinable: Vec<String> = vec![];
     for (i, p) in s.parts.iter().enumerate() {
         let n = i + 1;
@@ -138,9 +163,15 @@ pub fn run(script: &Path, o: &Opts) -> Result<()> {
         let times = audio.with_extension("times");
         let md = loaded.dir.join(format!("{stem}.md"));
         let stamp = stamp(o, &voice, &s, i);
-        let fresh = is_newer(&out, &[&audio, &times, &md]) && probe(&out).is_some_and(|f| f.comment == stamp);
+        let duration = read_duration(&times).or_else(|| probe_duration(&audio)).ok_or_else(|| anyhow!("{}: duration unknown (no `# duration` in {} and ffprobe failed)", a, times.display()))?;
+        let tracks: Vec<crate::cc::Track> = cc_texts.iter().map(|(l, t)| crate::cc::Track { lang: l.clone(), subs: crate::cc::part_subs(&p.cues, &t[i], pre, duration) }).filter(|t| !t.subs.is_empty()).collect();
+        // the comment is the picture's stamp, then the tracks'
+        let comment = probe(&out).map(|f| f.comment);
+        let fresh = is_newer(&out, &[&audio, &times, &md]) && comment.as_deref().is_some_and(|c| c.split(" cc=").next() == Some(stamp.as_str()));
+        let tracks_fresh = comment.is_some_and(|c| c == format!("{stamp}{}", crate::cc::stamp(&tracks)));
         if o.join {
             films.push(out.clone());
+            film_tracks.push(tracks.clone());
         }
         if !picked {
             if !fresh {
@@ -149,11 +180,19 @@ pub fn run(script: &Path, o: &Opts) -> Result<()> {
             continue;
         }
         if !o.force && fresh {
-            eprintln!("part {n} {}: {} is up to date (--force films it again)", p.name, out.display());
+            if tracks_fresh {
+                eprintln!("part {n} {}: {} is up to date (--force films it again)", p.name, out.display());
+            } else {
+                // the picture is right, the subtitles changed: no need to film it again
+                retrack(&out, &tracks, &stamp, (o.width, o.height))?;
+                match tracks.is_empty() {
+                    true => eprintln!("part {n} {}: subtitle tracks taken out of {}", p.name, out.display()),
+                    false => eprintln!("part {n} {}: subtitle tracks of {} updated ({})", p.name, out.display(), langs(&tracks)),
+                }
+            }
             continue;
         }
-        let duration = read_duration(&times).or_else(|| probe_duration(&audio)).ok_or_else(|| anyhow!("{}: duration unknown (no `# duration` in {} and ffprobe failed)", a, times.display()))?;
-        jobs.push(Job { n, name: p.name.clone(), audio, duration, out, stamp });
+        jobs.push(Job { n, name: p.name.clone(), audio, duration, out, stamp, tracks });
     }
     if !unjoinable.is_empty() {
         bail!("cannot join the parts into one video:\n  {}\n(--no-join films the others alone)", unjoinable.join("\n  "));
@@ -172,12 +211,17 @@ pub fn run(script: &Path, o: &Opts) -> Result<()> {
             eprintln!("[{}/{total}] part {} {} — {:.0} s → {}", k + 1, j.n, j.name, j.duration, j.out.display());
             let url = format!("{}/?render={}&voice={}&lang={}&sub={}", server.url, j.n, voice, lang, o.sub);
             rt.block_on(film(&chrome.ws, &url, j, o)).with_context(|| format!("filming part {} ({})", j.n, j.name))?;
+            if !j.tracks.is_empty() {
+                retrack(&j.out, &j.tracks, &j.stamp, (o.width, o.height))?;
+                eprintln!("  + subtitle tracks: {}", langs(&j.tracks));
+            }
         }
     }
     if o.join {
         // named after the codecast: its folder (`codecast`, a topic's), or its file
         let label = if script.is_dir() { script.file_name() } else { script.file_stem() }.and_then(|x| x.to_str()).unwrap_or("codecast");
-        join(&s, &films, &out_dir.join(crate::codecast::video_name(label, lang, &o.sub)), lang, o.force)?;
+        let langs: Vec<String> = cc_texts.iter().map(|(l, _)| l.clone()).collect();
+        join(&s, &films, &film_tracks, &langs, &out_dir.join(crate::codecast::video_name(label, lang, &o.sub)), o)?;
     }
     Ok(())
 }
@@ -307,8 +351,9 @@ pub fn in_docker(script: &Path, o: &Opts) -> Result<()> {
     if !o.voice.is_empty() {
         cmd.args(["--voice", &o.voice]);
     }
-    // explicit, so the `[video] sub` of codecast.toml is not read again in there
+    // explicit, so the `[video] sub` and `cc` of codecast.toml are not read again in there
     cmd.args(["--sub", if o.sub.is_empty() { "none" } else { &o.sub }]);
+    cmd.arg("--cc").arg(if o.cc.is_empty() { "none".to_string() } else { o.cc.join(",") });
     if !o.parts.is_empty() {
         cmd.arg("--parts").arg(o.parts.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(","));
     }
@@ -660,11 +705,71 @@ async fn film(browser_ws: &str, url: &str, j: &Job, o: &Opts) -> Result<()> {
     Ok(())
 }
 
+/// Give the video `out` the subtitle tracks `tracks` (none: take its tracks away) and the
+/// `comment` `stamp` + theirs. Picture and sound are copied: it takes seconds.
+fn retrack(out: &Path, tracks: &[crate::cc::Track], stamp: &str, size: (u32, u32)) -> Result<()> {
+    let work = std::env::temp_dir().join(format!("codecast-cc-{}", std::process::id()));
+    std::fs::create_dir_all(&work)?;
+    let tmp = out.with_extension("part.mp4");
+    let (inputs, outputs) = track_args(tracks, &work, 1, size)?;
+    let st = Command::new("ffmpeg")
+        .args(["-loglevel", "error", "-y", "-i"])
+        .arg(out)
+        .args(inputs)
+        .args(["-map", "0:v", "-map", "0:a", "-c:v", "copy", "-c:a", "copy"])
+        .args(outputs)
+        .args(["-metadata", &format!("comment={stamp}{}", crate::cc::stamp(tracks)), "-movflags", "+faststart", "-f", "mp4"])
+        .arg(&tmp)
+        .status()
+        .context("starting ffmpeg");
+    let _ = std::fs::remove_dir_all(&work);
+    if !st?.success() {
+        let _ = std::fs::remove_file(&tmp);
+        bail!("ffmpeg could not add the subtitle tracks to {}", out.display());
+    }
+    crate::cc::disable_subtitle_tracks(&tmp)?;
+    std::fs::rename(&tmp, out)?;
+    Ok(())
+}
+
+/// ffmpeg arguments that add `tracks` to a video: the inputs (ASS files written into `work`,
+/// numbered from `first`), then the outputs' maps, codec and tags, for a video of `size`. Each
+/// track carries its language and its name in that language; none shows until the viewer picks
+/// it ([`crate::cc::disable_subtitle_tracks`] once written).
+fn track_args(tracks: &[crate::cc::Track], work: &Path, first: usize, (width, height): (u32, u32)) -> Result<(Vec<std::ffi::OsString>, Vec<String>)> {
+    let (mut inputs, mut outputs) = (vec![], vec![]);
+    for (k, t) in tracks.iter().enumerate() {
+        let f = work.join(format!("{k}-{}.ass", t.lang));
+        std::fs::write(&f, crate::cc::ass(&t.subs, width, height))?;
+        inputs.push("-i".into());
+        inputs.push(f.into_os_string());
+        let name = iwr_core::i18n::lang(&t.lang).map_or(t.lang.as_str(), |l| l.name);
+        outputs.extend(["-map".to_string(), format!("{}:0", first + k)]);
+        for tag in [format!("language={}", crate::cc::iso639_2(&t.lang)), format!("title={name}"), format!("handler_name={name}")] {
+            outputs.extend([format!("-metadata:s:s:{k}"), tag]);
+        }
+        outputs.extend([format!("-disposition:s:{k}"), "0".to_string()]);
+    }
+    if !tracks.is_empty() {
+        // the text box: the whole picture
+        outputs.extend(["-c:s".to_string(), "mov_text".to_string(), "-s:s".to_string(), format!("{width}x{height}")]);
+    }
+    Ok((inputs, outputs))
+}
+
+/// `en, ja`: the languages of some tracks.
+fn langs(tracks: &[crate::cc::Track]) -> String {
+    tracks.iter().map(|t| t.lang.as_str()).collect::<Vec<_>>().join(", ")
+}
+
 /// Put the parts' videos (`films`, every part in order) end to end into `out`, a chapter per
 /// part, and write `<out>.chapters.txt` (`0:00 Name` lines, for a video description). The
 /// picture is copied; the sound is encoded again, so no click is left where two parts meet.
 /// Chapter names: the script's in English, else the part's name as its film showed it.
-fn join(s: &iwr_core::script::Script, films: &[PathBuf], out: &Path, lang: &str, force: bool) -> Result<()> {
+/// The subtitle tracks (`langs`) are the parts' (`film_tracks`, timed in each part's video) put
+/// end to end the same way.
+fn join(s: &iwr_core::script::Script, films: &[PathBuf], film_tracks: &[Vec<crate::cc::Track>], langs: &[String], out: &Path, o: &Opts) -> Result<()> {
+    let (lang, force) = (o.lang.as_str(), o.force);
     let mut probes = vec![];
     for f in films {
         probes.push(probe(f).ok_or_else(|| anyhow!("{}: ffprobe cannot read it", f.display()))?);
@@ -675,14 +780,21 @@ fn join(s: &iwr_core::script::Script, films: &[PathBuf], out: &Path, lang: &str,
         _ => s.title.clone(),
     };
     let mut chapters = vec![];
+    let mut tracks: Vec<crate::cc::Track> = langs.iter().map(|l| crate::cc::Track { lang: l.clone(), subs: vec![] }).collect();
     let mut at = 0.0;
-    for (name, f) in names.iter().zip(&probes) {
+    for ((name, f), part) in names.iter().zip(&probes).zip(film_tracks) {
         chapters.push((at, at + f.duration, name.clone()));
+        for t in part {
+            if let Some(all) = tracks.iter_mut().find(|a| a.lang == t.lang) {
+                all.subs.extend(t.subs.iter().map(|x| crate::cc::Sub { from: x.from + at, to: x.to + at, text: x.text.clone() }));
+            }
+        }
         at += f.duration;
     }
+    tracks.retain(|t| !t.subs.is_empty());
     // what the joined video is made of: the same parts, names and stamps are not joined again
     let made_of: String = films.iter().zip(&probes).map(|(f, p)| format!("{}|{}|{}\n", f.display(), p.comment, p.duration)).collect();
-    let stamp = format!("codecast-join {}", crate::codecast::text_hash(&format!("{title}\n{}\n{made_of}", names.join("\n"))));
+    let stamp = format!("codecast-join {}", crate::codecast::text_hash(&format!("{title}\n{}\n{made_of}{}", names.join("\n"), crate::cc::stamp(&tracks))));
     let txt = out.with_extension("chapters.txt");
     let inputs: Vec<&Path> = films.iter().map(|f| f.as_path()).collect();
     if !force && txt.is_file() && is_newer(out, &inputs) && probe(out).is_some_and(|p| p.comment == stamp) {
@@ -697,13 +809,16 @@ fn join(s: &iwr_core::script::Script, films: &[PathBuf], out: &Path, lang: &str,
     let meta = work.join("chapters.ffmeta");
     std::fs::write(&list, concat_list(films))?;
     std::fs::write(&meta, ffmetadata(&title, &chapters))?;
+    let (inputs, outputs) = track_args(&tracks, &work, 2, (o.width, o.height))?;
     let tmp = out.with_extension("part.mp4");
     let st = Command::new("ffmpeg")
         .args(["-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i"])
         .arg(&list)
         .arg("-i")
         .arg(&meta)
+        .args(inputs)
         .args(["-map", "0:v", "-map", "0:a", "-map_metadata", "1", "-map_chapters", "1", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k"])
+        .args(outputs)
         .args(["-metadata", &format!("comment={stamp}"), "-movflags", "+faststart", "-f", "mp4"])
         .arg(&tmp)
         .status()
@@ -713,10 +828,14 @@ fn join(s: &iwr_core::script::Script, films: &[PathBuf], out: &Path, lang: &str,
         let _ = std::fs::remove_file(&tmp);
         bail!("ffmpeg could not join the parts");
     }
+    if !tracks.is_empty() {
+        crate::cc::disable_subtitle_tracks(&tmp)?;
+    }
     std::fs::rename(&tmp, out)?;
     let lines = description_chapters(&chapters);
     std::fs::write(&txt, &lines)?;
-    eprintln!("  ✔ {} ({}, {} chapters; for a description: {})", out.display(), clock(at), chapters.len(), txt.display());
+    let cc = if tracks.is_empty() { String::new() } else { format!(", subtitle tracks: {}", self::langs(&tracks)) };
+    eprintln!("  ✔ {} ({}, {} chapters{cc}; for a description: {})", out.display(), clock(at), chapters.len(), txt.display());
     eprint!("{}", lines.lines().map(|l| format!("    {l}\n")).collect::<String>());
     Ok(())
 }

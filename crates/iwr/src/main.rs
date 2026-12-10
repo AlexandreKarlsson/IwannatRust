@@ -2,6 +2,7 @@ use anyhow::Result;
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
+mod cc;
 mod codecast;
 mod fix;
 mod python;
@@ -159,6 +160,11 @@ enum Cmd {
         /// default: `[video] sub` of codecast.toml, else none (the stage fills the video)
         #[arg(long)]
         sub: Option<String>,
+        /// Subtitle tracks in these languages, e.g. `en,ja`: text in the MP4 that the viewer turns on in
+        /// their player, nothing drawn (none = no track); default: `[video] cc` of codecast.toml, else
+        /// the language of the voice
+        #[arg(long, value_delimiter = ',')]
+        cc: Option<Vec<String>>,
         /// Part numbers to film, e.g. `1,4` (default: every part with an up-to-date recording)
         #[arg(long, value_delimiter = ',')]
         parts: Vec<usize>,
@@ -296,7 +302,7 @@ fn main() -> Result<()> {
             Ok(())
         }
         Cmd::Voice { script, voice, voice2, speed, lang, path, gap, level, force, retranslate, fresh, written } => voice::run(&script, &voice::Opts { voice, voice2, speed, lang, path, gap, level, force, only: vec![], retranslate, fresh, written }),
-        Cmd::Video { script, path, voice, lang, sub, parts, fps, size, scale, crf, lead, tail, card, join, no_join, out, force, chrome } => {
+        Cmd::Video { script, path, voice, lang, sub, cc, parts, fps, size, scale, crf, lead, tail, card, join, no_join, out, force, chrome } => {
             // flags, then `[video]` of codecast.toml, then the defaults
             let cv = codecast::read_config(&script)?.map(|c| c.video).unwrap_or_default();
             let size = size.or(cv.size).unwrap_or_else(|| iwr_core::config::VIDEO_SIZE.to_string());
@@ -310,13 +316,20 @@ fn main() -> Result<()> {
             let crf = crf.or(cv.crf).unwrap_or(18);
             // `--sub none` turns off the subtitles codecast.toml asks for
             let sub = sub.or(cv.sub).filter(|s| s != "none").unwrap_or_default();
+            // `--cc none` (or `cc = []`): no track; each language once
+            let mut cc_langs: Vec<String> = vec![];
+            for l in cc.or(cv.cc).unwrap_or_else(|| vec![lang.clone()]).into_iter().map(|l| l.trim().to_string()).filter(|l| !l.is_empty() && l != "none") {
+                if !cc_langs.contains(&l) {
+                    cc_langs.push(l);
+                }
+            }
             let card = card.or(cv.card).unwrap_or(iwr_core::config::VIDEO_CARD);
             let join = join || (!no_join && cv.join.unwrap_or(false));
             anyhow::ensure!((1..=120).contains(&fps), "--fps: 1 to 120");
             anyhow::ensure!(crf <= 51, "--crf: 0 to 51");
             anyhow::ensure!((0.0..=30.0).contains(&lead) && (0.0..=30.0).contains(&tail), "--lead, --tail: 0 to 30 seconds");
             anyhow::ensure!((0.0..=iwr_core::config::VIDEO_CARD_MAX).contains(&card), "--card: 0 to {} seconds", iwr_core::config::VIDEO_CARD_MAX);
-            for l in [&lang, &sub].into_iter().filter(|l| !l.is_empty()) {
+            for l in [&lang, &sub].into_iter().chain(&cc_langs).filter(|l| !l.is_empty()) {
                 anyhow::ensure!(iwr_core::i18n::lang(l).is_some(), "unknown language {l:?}");
             }
             anyhow::ensure!(scale > 0.25 && scale <= 6.0, "--scale: above 0.25, at most 6");
@@ -331,7 +344,7 @@ fn main() -> Result<()> {
                 let kokoro = if lang == "en" { "en-us".to_string() } else { lang.clone() };
                 voice::run(&script, &voice::Opts { voice: voice.clone(), voice2: None, speed: 1.0, lang: kokoro, path: Some(path.clone()), gap: 0.4, level: 0.95, force: false, only: vec![], retranslate: false, fresh: false, written: false })?;
             }
-            let o = video::Opts { path, voice, lang, sub, parts, fps, width, height, scale, crf, out, force, chrome, lead, tail, card, join };
+            let o = video::Opts { path, voice, lang, sub, cc: cc_langs, parts, fps, width, height, scale, crf, out, force, chrome, lead, tail, card, join };
             if video::native(&o) { video::run(&script, &o) } else { video::in_docker(&script, &o) }
         }
         Cmd::Translate { script, lang, path, pieces } => if pieces { translate::print_pieces(&script, &path, &lang) } else { translate::run(&script, &path, &lang) },

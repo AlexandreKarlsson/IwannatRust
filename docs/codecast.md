@@ -109,6 +109,7 @@ fps = 30
 scale = 2.0               # device pixel ratio (default: height / 1080, at least 1: a full-HD layout, sharper at 4K)
 crf = 18                  # x264 quality, lower = better and bigger
 sub = "en"                # subtitle band under the picture (default: none, the stage fills the video)
+cc = ["en", "ja"]         # subtitle tracks the viewer turns on (default: the voice's language; []: none)
 join = true               # also one MP4 of the whole codecast (or topic), a chapter per part
 card = 2.5                # seconds of the title card before each part (default 2.5; 0: none)
 ```
@@ -127,6 +128,18 @@ one part films only that part again, and joining takes seconds.
 codecast's title and its `plan:` line, in the title font. It holds 2.5 seconds, then fades out
 over the stage before the voice starts, so the joined video shows where each part begins.
 `card = 4` holds it longer; `card = 0` (or `--card 0`) films without it.
+
+**Subtitle tracks.** Each MP4 also carries the captions as text, a track per language, that
+the viewer turns on in their player (VLC, QuickTime, a browser's CC menu): none shows by
+itself, and nothing is drawn in the picture, unlike `sub`. By default one track in the language
+of the voice; `cc = ["en", "ja"]` (or `--cc en,ja`) adds others, `cc = []` (or `--cc none`) none.
+A track only holds text that exists: the script in English, else the translations
+(`translations/<lang>.json`, then the cache of `codecast translate`); a cue without one has no
+subtitle there, and a language without any gets no track. A recording times cues, not words,
+so a long cue becomes several subtitles of up to two lines, its time shared by length. Changing
+the tracks (the text, a translation, the languages) does not film again: the video gets its
+new tracks in seconds. The joined video has them too. Video sites read their own subtitle
+files, not the tracks: upload one per language there.
 
 **Defaults, not chains.** A value is applied the first time a browser opens the codecast, and
 again whenever the author changes it; a setting the viewer changes afterwards is kept. With
