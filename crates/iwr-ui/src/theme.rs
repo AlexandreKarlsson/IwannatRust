@@ -253,7 +253,7 @@ pub fn is_theme(id: &str) -> bool {
 
 /// Where each `[fonts]` role of `codecast.toml` applies.
 const FONT_TARGETS: [(&str, &str, &str); 3] = [
-    ("title", ".node text.title, .settings .shero h2, .settings .chead h3, .plan h2, .plan .name, .side-head .title, .cast-title, .tut-card h2", "system-ui, \"Hiragino Sans\", \"Hiragino Kaku Gothic ProN\", \"Yu Gothic UI\", Meiryo, \"Noto Sans CJK JP\", \"Noto Sans JP\", sans-serif"),
+    ("title", ".node text.title, .settings .shero h2, .settings .chead h3, .plan h2, .plan .name, .side-head .title, .cast-title, .tut-card h2, .render-card .rc-name", "system-ui, \"Hiragino Sans\", \"Hiragino Kaku Gothic ProN\", \"Yu Gothic UI\", Meiryo, \"Noto Sans CJK JP\", \"Noto Sans JP\", sans-serif"),
     ("text", "&, button, input, select, .bhead .label.note", "system-ui, \"Hiragino Sans\", \"Hiragino Kaku Gothic ProN\", \"Yu Gothic UI\", Meiryo, \"Noto Sans CJK JP\", \"Noto Sans JP\", sans-serif"),
     ("code", "code, pre, .source-pane, .ihead .sig, .bhead, .chip.var, .chip.def, .chip.call, .node text.sub, .node text.cap", "var(--mono)"),
 ];
@@ -594,6 +594,13 @@ code { background:var(--panel3); padding:1px 4px; border-radius:4px; font-size:1
 /* video without subtitles: no caption band, the stage takes the whole picture */
 .app.render.nocaption .guide { height:0; padding:0; border:none; }
 .app.render.nocaption .guide .body { display:none; }
+/* the part's title card (`codecast video --card`): over the whole picture, gone at once when shown, fading out over the stage */
+.render-card { position:fixed; inset:0; z-index:3000; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1.6vh; padding:0 10vw; text-align:center; color:var(--text); background: radial-gradient(ellipse at 50% 45%, color-mix(in srgb, var(--accent) 14%, var(--bg)) 0%, var(--bg) 70%); opacity:0; pointer-events:none; transition: opacity .6s ease-in-out; }
+.render-card.on { opacity:1; transition:none; }
+.render-card .rc-cast { font-size:2.6vh; color:var(--muted); letter-spacing:.04em; }
+.render-card .rc-num { font-size:2.4vh; font-weight:700; color:var(--accent); font-variant-numeric: tabular-nums; letter-spacing:.12em; padding:.3vh 1.4vh; border:1px solid color-mix(in srgb, var(--accent) 55%, transparent); border-radius:999px; }
+.render-card .rc-name { font-size:7.5vh; font-weight:750; line-height:1.15; max-width:80vw; text-wrap:balance; }
+.render-card .rc-sum { font-size:2.8vh; color:var(--muted); line-height:1.4; max-width:62vw; text-wrap:balance; }
 .guide .answer { margin-top:6px; border-left:3px solid var(--hi); background:var(--panel2); padding:8px 12px; border-radius:0 8px 8px 0; }
 .guide .answer .q { font-weight:600; color:var(--hi); margin-bottom:4px; display:flex; gap:8px; align-items:center; }
 .guide .answer .q .spacer { flex:1; }

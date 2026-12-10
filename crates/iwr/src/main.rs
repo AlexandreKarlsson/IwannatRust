@@ -141,7 +141,7 @@ enum Cmd {
         #[arg(long)]
         written: bool,
     },
-    /// Film each recorded part of a `codecast/` directory as an MP4 (with --voice, records the parts it lacks first; films with chromium-headless-shell + ffmpeg, else in Docker)
+    /// Film each recorded part of a `codecast/` directory as an MP4, and with --join the whole codecast as one (with --voice, records the parts it lacks first; films with chromium-headless-shell + ffmpeg, else in Docker)
     Video {
         /// The `codecast/` directory (or a single-file script)
         script: PathBuf,
@@ -181,6 +181,18 @@ enum Cmd {
         /// Seconds held on the last picture after the voice ends
         #[arg(long, default_value_t = 1.0)]
         tail: f64,
+        /// Seconds of the title card (the part's name and number, over the stage) before each part,
+        /// then the lead; 0: none (default: `[video] card` of codecast.toml, else 2.5)
+        #[arg(long)]
+        card: Option<f64>,
+        /// Also join the parts' videos into one MP4 of the whole codecast, a chapter per part
+        /// (<folder>_<lang>.mp4, and <folder>_<lang>.chapters.txt for a video description);
+        /// default: `[video] join` of codecast.toml
+        #[arg(long, conflicts_with = "no_join")]
+        join: bool,
+        /// Do not join, even if codecast.toml says `[video] join = true`
+        #[arg(long)]
+        no_join: bool,
         /// Output directory (default: next to the recordings, NN-part_<lang>.mp4)
         #[arg(short, long)]
         out: Option<PathBuf>,
@@ -284,7 +296,7 @@ fn main() -> Result<()> {
             Ok(())
         }
         Cmd::Voice { script, voice, voice2, speed, lang, path, gap, level, force, retranslate, fresh, written } => voice::run(&script, &voice::Opts { voice, voice2, speed, lang, path, gap, level, force, only: vec![], retranslate, fresh, written }),
-        Cmd::Video { script, path, voice, lang, sub, parts, fps, size, scale, crf, lead, tail, out, force, chrome } => {
+        Cmd::Video { script, path, voice, lang, sub, parts, fps, size, scale, crf, lead, tail, card, join, no_join, out, force, chrome } => {
             // flags, then `[video]` of codecast.toml, then the defaults
             let cv = codecast::read_config(&script)?.map(|c| c.video).unwrap_or_default();
             let size = size.or(cv.size).unwrap_or_else(|| iwr_core::config::VIDEO_SIZE.to_string());
@@ -298,9 +310,12 @@ fn main() -> Result<()> {
             let crf = crf.or(cv.crf).unwrap_or(18);
             // `--sub none` turns off the subtitles codecast.toml asks for
             let sub = sub.or(cv.sub).filter(|s| s != "none").unwrap_or_default();
+            let card = card.or(cv.card).unwrap_or(iwr_core::config::VIDEO_CARD);
+            let join = join || (!no_join && cv.join.unwrap_or(false));
             anyhow::ensure!((1..=120).contains(&fps), "--fps: 1 to 120");
             anyhow::ensure!(crf <= 51, "--crf: 0 to 51");
             anyhow::ensure!((0.0..=30.0).contains(&lead) && (0.0..=30.0).contains(&tail), "--lead, --tail: 0 to 30 seconds");
+            anyhow::ensure!((0.0..=iwr_core::config::VIDEO_CARD_MAX).contains(&card), "--card: 0 to {} seconds", iwr_core::config::VIDEO_CARD_MAX);
             for l in [&lang, &sub].into_iter().filter(|l| !l.is_empty()) {
                 anyhow::ensure!(iwr_core::i18n::lang(l).is_some(), "unknown language {l:?}");
             }
@@ -316,7 +331,7 @@ fn main() -> Result<()> {
                 let kokoro = if lang == "en" { "en-us".to_string() } else { lang.clone() };
                 voice::run(&script, &voice::Opts { voice: voice.clone(), voice2: None, speed: 1.0, lang: kokoro, path: Some(path.clone()), gap: 0.4, level: 0.95, force: false, only: vec![], retranslate: false, fresh: false, written: false })?;
             }
-            let o = video::Opts { path, voice, lang, sub, parts, fps, width, height, scale, crf, out, force, chrome, lead, tail };
+            let o = video::Opts { path, voice, lang, sub, parts, fps, width, height, scale, crf, out, force, chrome, lead, tail, card, join };
             if video::native(&o) { video::run(&script, &o) } else { video::in_docker(&script, &o) }
         }
         Cmd::Translate { script, lang, path, pieces } => if pieces { translate::print_pieces(&script, &path, &lang) } else { translate::run(&script, &path, &lang) },

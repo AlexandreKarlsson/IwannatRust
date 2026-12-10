@@ -1480,6 +1480,30 @@ pub fn PlanPage() -> Element {
     }
 }
 
+/// Video render mode: the part's title card (the codecast's title, the part's number and name,
+/// its plan line) over the whole picture while `codecast video --card` films a part's first
+/// seconds; hidden, it fades out over the stage.
+#[component]
+pub fn RenderCard() -> Element {
+    let state = use_context::<State>();
+    let on = *state.render_card.read();
+    let Some(s) = state.script.read().clone() else { return rsx! {} };
+    let i = *state.part_idx.read();
+    let Some(p) = s.parts.get(i) else { return rsx! {} };
+    rsx! {
+        div { class: if on { "render-card on" } else { "render-card" },
+            if !s.title.is_empty() {
+                div { class: "rc-cast", "{s.title}" }
+            }
+            div { class: "rc-num", "{i + 1} / {s.parts.len()}" }
+            div { class: "rc-name", "{p.name}" }
+            if let Some(sum) = &p.summary {
+                div { class: "rc-sum", "{sum}" }
+            }
+        }
+    }
+}
+
 /// A voice's round avatar: its initial on a colour of its own (`♪` for a recording not by a Kokoro voice).
 #[component]
 fn Avatar(id: String, #[props(default = 26)] size: u32) -> Element {

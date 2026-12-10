@@ -9,6 +9,12 @@
 //! shows what the player shows at its time, and the picture lines up with the recording that
 //! ffmpeg lays under it.
 //!
+//! With a title card (`--card S`), the page shows the part's number and name over the stage
+//! (`window.__codecastCard(on)`) for the first seconds, then fades to it. Each video keeps what
+//! it was filmed with in its `comment` tag ([`stamp`]): one filmed otherwise is filmed again.
+//! With `--join`, the parts' videos are then put end to end into one MP4 of the whole codecast
+//! ([`join`]: the picture copied, a chapter per part), so changing one part films only that part.
+//!
 //! Chromium and ffmpeg on `PATH` film natively (Linux only: frame times are read on the clock
 //! Chromium uses). Without them, [`in_docker`] runs this same command in the `codecast-video`
 //! image (`docker/video/Dockerfile`: Chromium, ffmpeg and fonts), built from this repository.
@@ -55,6 +61,10 @@ pub struct Opts {
     pub lead: f64,
     /// seconds held on the last picture after the recording ends
     pub tail: f64,
+    /// seconds of the part's title card before its first picture (0: none)
+    pub card: f64,
+    /// also join the parts' videos into one, a chapter per part
+    pub join: bool,
 }
 
 /// One part to film: its number in the script, recording and output.
@@ -65,6 +75,8 @@ struct Job {
     audio: PathBuf,
     duration: f64,
     out: PathBuf,
+    /// what it is filmed with, kept in its `comment` tag
+    stamp: String,
 }
 
 /// Film the parts of the codecast at `script` (a `codecast/` directory or a single file).
@@ -90,18 +102,31 @@ pub fn run(script: &Path, o: &Opts) -> Result<()> {
     let out_dir = o.out.clone().unwrap_or_else(|| loaded.dir.clone());
     std::fs::create_dir_all(&out_dir).with_context(|| format!("creating {}", out_dir.display()))?;
 
+    for bin in ["ffmpeg", "ffprobe"] {
+        which(bin).ok_or_else(|| anyhow!("{bin} not found on PATH (without --chrome, codecast video films in Docker when ffmpeg is missing)"))?;
+    }
+
     let part_stems: Vec<String> = std::fs::read_dir(&loaded.dir)
         .map(|d| d.filter_map(|e| e.ok()?.file_name().into_string().ok()?.strip_suffix(".md").map(str::to_string)).collect())
         .unwrap_or_default();
     let mut jobs = vec![];
+    // with --join: every part's video, in order, and why the parts cannot be joined
+    let mut films: Vec<PathBuf> = vec![];
+    let mut unjoinable: Vec<String> = vec![];
     for (i, p) in s.parts.iter().enumerate() {
         let n = i + 1;
-        if !o.parts.is_empty() && !o.parts.contains(&n) {
+        let picked = o.parts.is_empty() || o.parts.contains(&n);
+        if !picked && !o.join {
             continue;
         }
         let Some(a) = &p.audio else {
             let stale = loaded.stale.iter().any(|st| st.starts_with(&format!("{:02}-", n)));
-            eprintln!("part {n} {}: skipped, {}", p.name, if stale { "its recording is stale (text changed): run `codecast voice` again" } else { "no recording" });
+            let why = if stale { "its recording is stale (text changed): run `codecast voice` again" } else { "no recording" };
+            if o.join {
+                unjoinable.push(format!("part {n} {}: {why}", p.name));
+            } else {
+                eprintln!("part {n} {}: skipped, {why}", p.name);
+            }
             continue;
         };
         let audio = loaded.dir.join(a);
@@ -111,32 +136,65 @@ pub fn run(script: &Path, o: &Opts) -> Result<()> {
         let stem = part_stems.iter().filter(|s| rec.starts_with(s.as_str())).max_by_key(|s| s.len()).cloned().unwrap_or_else(|| rec.clone());
         let out = out_dir.join(crate::codecast::video_name(&stem, lang, &o.sub));
         let times = audio.with_extension("times");
-        let duration = read_duration(&times).or_else(|| probe_duration(&audio)).ok_or_else(|| anyhow!("{}: duration unknown (no `# duration` in {} and ffprobe failed)", a, times.display()))?;
         let md = loaded.dir.join(format!("{stem}.md"));
-        if !o.force && is_newer(&out, &[&audio, &times, &md]) {
+        let stamp = stamp(o, &voice, &s, i);
+        let fresh = is_newer(&out, &[&audio, &times, &md]) && probe(&out).is_some_and(|f| f.comment == stamp);
+        if o.join {
+            films.push(out.clone());
+        }
+        if !picked {
+            if !fresh {
+                unjoinable.push(format!("part {n} {}: no up-to-date video, and --parts leaves it out", p.name));
+            }
+            continue;
+        }
+        if !o.force && fresh {
             eprintln!("part {n} {}: {} is up to date (--force films it again)", p.name, out.display());
             continue;
         }
-        jobs.push(Job { n, name: p.name.clone(), audio, duration, out });
+        let duration = read_duration(&times).or_else(|| probe_duration(&audio)).ok_or_else(|| anyhow!("{}: duration unknown (no `# duration` in {} and ffprobe failed)", a, times.display()))?;
+        jobs.push(Job { n, name: p.name.clone(), audio, duration, out, stamp });
     }
-    if jobs.is_empty() {
+    if !unjoinable.is_empty() {
+        bail!("cannot join the parts into one video:\n  {}\n(--no-join films the others alone)", unjoinable.join("\n  "));
+    }
+    if jobs.is_empty() && !o.join {
         eprintln!("nothing to film");
         return Ok(());
     }
-    which("ffmpeg").ok_or_else(|| anyhow!("ffmpeg not found on PATH (without --chrome, codecast video films in Docker when ffmpeg is missing)"))?;
 
-    let server = Server::start(&o.path, script)?;
-    let chrome = Chrome::start(o)?;
-    let rt = tokio::runtime::Runtime::new()?;
-    let total = jobs.len();
-    for (k, j) in jobs.iter().enumerate() {
-        eprintln!("[{}/{total}] part {} {} — {:.0} s → {}", k + 1, j.n, j.name, j.duration, j.out.display());
-        let url = format!("{}/?render={}&voice={}&lang={}&sub={}", server.url, j.n, voice, lang, o.sub);
-        rt.block_on(film(&chrome.ws, &url, j, o)).with_context(|| format!("filming part {} ({})", j.n, j.name))?;
+    if !jobs.is_empty() {
+        let server = Server::start(&o.path, script)?;
+        let chrome = Chrome::start(o)?;
+        let rt = tokio::runtime::Runtime::new()?;
+        let total = jobs.len();
+        for (k, j) in jobs.iter().enumerate() {
+            eprintln!("[{}/{total}] part {} {} — {:.0} s → {}", k + 1, j.n, j.name, j.duration, j.out.display());
+            let url = format!("{}/?render={}&voice={}&lang={}&sub={}", server.url, j.n, voice, lang, o.sub);
+            rt.block_on(film(&chrome.ws, &url, j, o)).with_context(|| format!("filming part {} ({})", j.n, j.name))?;
+        }
     }
-    drop(chrome);
-    drop(server);
+    if o.join {
+        // named after the codecast: its folder (`codecast`, a topic's), or its file
+        let label = if script.is_dir() { script.file_name() } else { script.file_stem() }.and_then(|x| x.to_str()).unwrap_or("codecast");
+        join(&s, &films, &out_dir.join(crate::codecast::video_name(label, lang, &o.sub)), lang, o.force)?;
+    }
     Ok(())
+}
+
+/// What a part's video is filmed with, kept in its `comment` tag: the voice and the picture's
+/// settings, and with a title card what the card says. A video whose stamp differs (another
+/// voice, size or card, a part added before it…) is filmed again; so are the ones filmed before
+/// there were stamps.
+fn stamp(o: &Opts, voice: &str, s: &iwr_core::script::Script, i: usize) -> String {
+    let card = if o.card > 0.0 {
+        let p = &s.parts[i];
+        let says = format!("{}/{}\n{}\n{}\n{}", i + 1, s.parts.len(), s.title, p.name, p.summary.as_deref().unwrap_or(""));
+        format!("{}:{}", o.card, crate::codecast::text_hash(&says))
+    } else {
+        "0".into()
+    };
+    format!("codecast-video voice={voice} size={}x{} fps={} scale={} crf={} lead={} tail={} card={card}", o.width, o.height, o.fps, o.scale, o.crf, o.lead, o.tail)
 }
 
 /// `# duration 86.45` in a `.times` file written by `codecast voice`.
@@ -148,6 +206,28 @@ fn read_duration(times: &Path) -> Option<f64> {
 fn probe_duration(audio: &Path) -> Option<f64> {
     let out = Command::new("ffprobe").args(["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0"]).arg(audio).output().ok()?;
     String::from_utf8_lossy(&out.stdout).trim().parse().ok()
+}
+
+/// What ffprobe tells of a video: its length and the tags [`film`] wrote.
+struct Probe {
+    duration: f64,
+    /// the part's name, as the page showed it (translated)
+    title: String,
+    /// the codecast's title, as the page showed it
+    album: String,
+    /// [`stamp`] (or, for a joined video, [`join`]'s)
+    comment: String,
+}
+
+fn probe(video: &Path) -> Option<Probe> {
+    let out = Command::new("ffprobe").args(["-v", "error", "-show_entries", "format=duration:format_tags=title,album,comment", "-of", "json"]).arg(video).output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let v: Value = serde_json::from_slice(&out.stdout).ok()?;
+    let f = &v["format"];
+    let tag = |k: &str| f["tags"][k].as_str().unwrap_or_default().to_string();
+    Some(Probe { duration: f["duration"].as_str()?.parse().ok()?, title: tag("title"), album: tag("album"), comment: tag("comment") })
 }
 
 /// Is `out` newer than every one of `inputs` that exists?
@@ -166,7 +246,7 @@ pub const IN_DOCKER: &str = "CODECAST_VIDEO_IN_DOCKER";
 /// Chromium (or `--chrome`) and ffmpeg are here, so the parts are filmed on this machine.
 pub fn native(o: &Opts) -> bool {
     let chrome = o.chrome.is_some() || ["chromium-headless-shell", "chrome-headless-shell"].into_iter().any(|b| which(b).is_some());
-    chrome && which("ffmpeg").is_some()
+    chrome && which("ffmpeg").is_some() && which("ffprobe").is_some()
 }
 
 /// Film in the `codecast-video` image: build it from this repository (cached after the first
@@ -200,7 +280,11 @@ pub fn in_docker(script: &Path, o: &Opts) -> Result<()> {
         Ok(Path::new(&format!("/mnt/{i}")).join(rel).to_string_lossy().into_owned())
     };
     let path = inside(&o.path)?;
-    let script_in = inside(script)?;
+    // through its parent, so the codecast keeps its folder name (`--join` names the video after it)
+    let script_in = match (script.parent(), script.file_name()) {
+        (Some(dir), Some(name)) => Path::new(&inside(dir)?).join(name).to_string_lossy().into_owned(),
+        _ => inside(script)?,
+    };
     let out = o.out.as_deref().map(|d| std::fs::create_dir_all(d).map(|_| d)).transpose()?.map(&mut inside).transpose()?;
 
     let id = |flag: &str| Command::new("id").arg(flag).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
@@ -217,7 +301,9 @@ pub fn in_docker(script: &Path, o: &Opts) -> Result<()> {
     }
     cmd.args([IMAGE, "video", &script_in, "--path", &path, "--lang", &o.lang]);
     cmd.args(["--fps", &o.fps.to_string(), "--size", &format!("{}x{}", o.width, o.height), "--scale", &o.scale.to_string()]);
-    cmd.args(["--crf", &o.crf.to_string(), "--lead", &o.lead.to_string(), "--tail", &o.tail.to_string()]);
+    cmd.args(["--crf", &o.crf.to_string(), "--lead", &o.lead.to_string(), "--tail", &o.tail.to_string(), "--card", &o.card.to_string()]);
+    // explicit, so the `[video] join` of codecast.toml is not read again in there
+    cmd.arg(if o.join { "--join" } else { "--no-join" });
     if !o.voice.is_empty() {
         cmd.args(["--voice", &o.voice]);
     }
@@ -480,8 +566,8 @@ async fn film(browser_ws: &str, url: &str, j: &Job, o: &Opts) -> Result<()> {
 
     let mut fr = Frames { dt: 1000.0 / o.fps as f64, base: monotonic_ms(), tick: 0.0 };
     let mut waited = 0;
-    // Wait for the player: translated, recording in, clock hook, fonts
-    while cdp.eval("window.__codecastReady === true && typeof window.__codecastTime === 'function' && document.fonts.status === 'loaded'").await?.as_bool() != Some(true) {
+    // Wait for the player: translated, recording in, clock and card hooks, fonts
+    while cdp.eval("window.__codecastReady === true && typeof window.__codecastTime === 'function' && typeof window.__codecastCard === 'function' && document.fonts.status === 'loaded'").await?.as_bool() != Some(true) {
         if let Some(e) = cdp.eval("window.__codecastError || ''").await?.as_str().filter(|e| !e.is_empty()) {
             bail!("the player says: {e}");
         }
@@ -492,7 +578,14 @@ async fn film(browser_ws: &str, url: &str, j: &Job, o: &Opts) -> Result<()> {
         }
     }
     cdp.eval("window.__codecastTime(0)").await?;
-    // Let the first cue's camera settle for one second; the codecast's fonts (codecast.toml)
+    // The part's and the codecast's names as the page shows them (translated), for the tags
+    let shown = |k: &str| format!("window.{k} || ''");
+    let part_name = cdp.eval(&shown("__codecastPart")).await?.as_str().unwrap_or_default().to_string();
+    let cast_title = cdp.eval(&shown("__codecastTitle")).await?.as_str().unwrap_or_default().to_string();
+    if o.card > 0.0 {
+        cdp.eval("window.__codecastCard(true)").await?;
+    }
+    // Let the first cue's camera settle for one second (behind the card, if any); the codecast's fonts (codecast.toml)
     // start loading once text uses them: wait for them too
     for _ in 0..o.fps {
         fr.step(&mut cdp, false).await?;
@@ -506,27 +599,38 @@ async fn film(browser_ws: &str, url: &str, j: &Job, o: &Opts) -> Result<()> {
         }
     }
 
-    // Start ffmpeg: JPEGs in, the recording laid under them, `lead` seconds in
+    // Start ffmpeg: JPEGs in, the recording laid under them after the card and the lead, the
+    // names and the stamp in the tags
     let tmp = j.out.with_extension("part.mp4");
-    let delay = (o.lead * 1000.0).round() as u64;
+    let pre = o.card + o.lead;
+    let delay = (pre * 1000.0).round() as u64;
     let mut ff = Command::new("ffmpeg")
         .args(["-loglevel", "error", "-y", "-f", "image2pipe", "-c:v", "mjpeg", "-framerate", &o.fps.to_string(), "-i", "-", "-i"])
         .arg(&j.audio)
         .args(["-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-preset", "medium", "-crf", &o.crf.to_string(), "-pix_fmt", "yuv420p"])
         .args(["-vf", &format!("scale={}:{}", o.width, o.height)])
-        .args(["-c:a", "aac", "-b:a", "160k", "-af", &format!("adelay={delay}:all=1,apad"), "-shortest", "-movflags", "+faststart", "-f", "mp4"])
+        .args(["-c:a", "aac", "-b:a", "160k", "-af", &format!("adelay={delay}:all=1,apad"), "-shortest", "-movflags", "+faststart"])
+        .args(["-metadata", &format!("title={}", if part_name.is_empty() { &j.name } else { &part_name }), "-metadata", &format!("album={cast_title}"), "-metadata", &format!("comment={}", j.stamp), "-f", "mp4"])
         .arg(&tmp)
         .stdin(Stdio::piped())
         .spawn()
         .context("starting ffmpeg")?;
     let mut pipe = ff.stdin.take().unwrap();
-    let frames = ((o.lead + j.duration + o.tail) * o.fps as f64).ceil() as usize;
+    let frames = ((pre + j.duration + o.tail) * o.fps as f64).ceil() as usize;
     let started = Instant::now();
     let mut last_report = Instant::now();
     let mut last: Option<Vec<u8>> = None;
-    // Film every frame: set the time, run one frame, draw it (the first picture while the lead lasts)
+    let mut card = o.card > 0.0;
+    // Film every frame: set the time, run one frame, draw it (the card, then the first picture
+    // while the lead lasts)
     for i in 0..frames {
-        let t = (i as f64 / o.fps as f64 - o.lead).clamp(0.0, j.duration);
+        let at = i as f64 / o.fps as f64;
+        if card && at >= o.card {
+            // the card fades out over the first picture
+            cdp.eval("window.__codecastCard(false)").await?;
+            card = false;
+        }
+        let t = (at - pre).clamp(0.0, j.duration);
         cdp.eval(&format!("window.__codecastTime({t:.4})")).await?;
         // a frame with nothing new to draw comes back empty: repeat the previous picture
         let img = match fr.step(&mut cdp, true).await? {
@@ -552,6 +656,120 @@ async fn film(browser_ws: &str, url: &str, j: &Job, o: &Opts) -> Result<()> {
         bail!("ffmpeg failed ({st})");
     }
     std::fs::rename(&tmp, &j.out)?;
-    eprintln!("  ✔ {} ({:.0} s of video in {:.0} s)", j.out.display(), o.lead + j.duration + o.tail, started.elapsed().as_secs_f64());
+    eprintln!("  ✔ {} ({:.0} s of video in {:.0} s)", j.out.display(), pre + j.duration + o.tail, started.elapsed().as_secs_f64());
     Ok(())
+}
+
+/// Put the parts' videos (`films`, every part in order) end to end into `out`, a chapter per
+/// part, and write `<out>.chapters.txt` (`0:00 Name` lines, for a video description). The
+/// picture is copied; the sound is encoded again, so no click is left where two parts meet.
+/// Chapter names: the script's in English, else the part's name as its film showed it.
+fn join(s: &iwr_core::script::Script, films: &[PathBuf], out: &Path, lang: &str, force: bool) -> Result<()> {
+    let mut probes = vec![];
+    for f in films {
+        probes.push(probe(f).ok_or_else(|| anyhow!("{}: ffprobe cannot read it", f.display()))?);
+    }
+    let names: Vec<String> = s.parts.iter().zip(&probes).map(|(p, f)| if lang == "en" || f.title.is_empty() { p.name.clone() } else { f.title.clone() }).collect();
+    let title = match probes.first() {
+        Some(f) if lang != "en" && !f.album.is_empty() => f.album.clone(),
+        _ => s.title.clone(),
+    };
+    let mut chapters = vec![];
+    let mut at = 0.0;
+    for (name, f) in names.iter().zip(&probes) {
+        chapters.push((at, at + f.duration, name.clone()));
+        at += f.duration;
+    }
+    // what the joined video is made of: the same parts, names and stamps are not joined again
+    let made_of: String = films.iter().zip(&probes).map(|(f, p)| format!("{}|{}|{}\n", f.display(), p.comment, p.duration)).collect();
+    let stamp = format!("codecast-join {}", crate::codecast::text_hash(&format!("{title}\n{}\n{made_of}", names.join("\n"))));
+    let txt = out.with_extension("chapters.txt");
+    let inputs: Vec<&Path> = films.iter().map(|f| f.as_path()).collect();
+    if !force && txt.is_file() && is_newer(out, &inputs) && probe(out).is_some_and(|p| p.comment == stamp) {
+        eprintln!("{} is up to date (--force joins it again)", out.display());
+        return Ok(());
+    }
+
+    eprintln!("joining {} parts → {}", films.len(), out.display());
+    let work = std::env::temp_dir().join(format!("codecast-join-{}", std::process::id()));
+    std::fs::create_dir_all(&work)?;
+    let list = work.join("parts.txt");
+    let meta = work.join("chapters.ffmeta");
+    std::fs::write(&list, concat_list(films))?;
+    std::fs::write(&meta, ffmetadata(&title, &chapters))?;
+    let tmp = out.with_extension("part.mp4");
+    let st = Command::new("ffmpeg")
+        .args(["-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i"])
+        .arg(&list)
+        .arg("-i")
+        .arg(&meta)
+        .args(["-map", "0:v", "-map", "0:a", "-map_metadata", "1", "-map_chapters", "1", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k"])
+        .args(["-metadata", &format!("comment={stamp}"), "-movflags", "+faststart", "-f", "mp4"])
+        .arg(&tmp)
+        .status()
+        .context("starting ffmpeg");
+    let _ = std::fs::remove_dir_all(&work);
+    if !st?.success() {
+        let _ = std::fs::remove_file(&tmp);
+        bail!("ffmpeg could not join the parts");
+    }
+    std::fs::rename(&tmp, out)?;
+    let lines = description_chapters(&chapters);
+    std::fs::write(&txt, &lines)?;
+    eprintln!("  ✔ {} ({}, {} chapters; for a description: {})", out.display(), clock(at), chapters.len(), txt.display());
+    eprint!("{}", lines.lines().map(|l| format!("    {l}\n")).collect::<String>());
+    Ok(())
+}
+
+/// ffmpeg's concat list of `films`: `file '<path>'`, a `'` in a path written `'\''`.
+fn concat_list(films: &[PathBuf]) -> String {
+    films.iter().map(|f| format!("file '{}'\n", f.to_string_lossy().replace('\'', "'\\''"))).collect()
+}
+
+/// An ffmetadata file: the title, then a chapter per (start, end, name), in milliseconds.
+fn ffmetadata(title: &str, chapters: &[(f64, f64, String)]) -> String {
+    let mut t = format!(";FFMETADATA1\ntitle={}\n", ffmeta_escape(title));
+    for (start, end, name) in chapters {
+        let ms = |s: f64| (s * 1000.0).round() as u64;
+        t.push_str(&format!("[CHAPTER]\nTIMEBASE=1/1000\nSTART={}\nEND={}\ntitle={}\n", ms(*start), ms(*end), ffmeta_escape(name)));
+    }
+    t
+}
+
+/// A value in an ffmetadata file: `=`, `;`, `#`, `\` and line breaks behind a backslash.
+fn ffmeta_escape(s: &str) -> String {
+    let mut o = String::with_capacity(s.len());
+    for c in s.chars() {
+        if matches!(c, '=' | ';' | '#' | '\\' | '\n') {
+            o.push('\\');
+        }
+        o.push(c);
+    }
+    o
+}
+
+/// `0:00 Name` per chapter, the way video sites read chapters in a description.
+fn description_chapters(chapters: &[(f64, f64, String)]) -> String {
+    chapters.iter().map(|(start, _, name)| format!("{} {}\n", clock(*start), name.replace('\n', " "))).collect()
+}
+
+/// `m:ss`, or `h:mm:ss` from an hour on (seconds rounded down).
+fn clock(t: f64) -> String {
+    let s = t.max(0.0) as u64;
+    if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chapters_and_lists() {
+        let ch = vec![(0.0, 46.5, "The pipeline".to_string()), (46.5, 3725.0, "a=b; #1 \\ x".to_string())];
+        assert_eq!(ffmetadata("T", &ch), ";FFMETADATA1\ntitle=T\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=46500\ntitle=The pipeline\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=46500\nEND=3725000\ntitle=a\\=b\\; \\#1 \\\\ x\n");
+        assert_eq!(description_chapters(&ch[..1]), "0:00 The pipeline\n");
+        assert_eq!(clock(46.5), "0:46");
+        assert_eq!(clock(3725.0), "1:02:05");
+        assert_eq!(concat_list(&[PathBuf::from("/a/it's.mp4")]), "file '/a/it'\\''s.mp4'\n");
+    }
 }

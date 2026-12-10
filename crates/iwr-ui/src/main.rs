@@ -188,6 +188,8 @@ pub struct State {
     pub welcome_open: Signal<bool>,
     /// video render mode (`?render=N`): only the stage and the caption, time fed by `codecast video`
     pub render: Signal<bool>,
+    /// render mode: the part's title card is over the stage (`window.__codecastCard(on)`)
+    pub render_card: Signal<bool>,
     // ---- settings
     pub settings_open: Signal<bool>,
     /// the cast map (jump to another folder's codecast) is shown over the page
@@ -468,6 +470,7 @@ fn App() -> Element {
         own_script: Signal::new(None),
         welcome_open: Signal::new(false),
         render: Signal::new(false),
+        render_card: Signal::new(false),
         diagram: Signal::new(None),
         diagram_ops: Signal::new(vec![]),
         chart: Signal::new(None),
@@ -708,7 +711,18 @@ fn App() -> Element {
         let subs = state.sub_lang.read().is_empty() || state.sub_script.read().is_some();
         let ready = translated && subs && state.part_has_audio() && *state.config_loaded.read();
         let err = if info.starts_with('⚠') { info } else { String::new() };
-        document::eval(&format!("window.__codecastReady = {ready}; window.__codecastError = {};", serde_json::to_string(&err).unwrap_or_default()));
+        // the names as filmed (translated), for the video's tags and chapters
+        let (title, part) = state.script.read().as_ref().map(|s| (s.title.clone(), s.parts.get(*state.part_idx.read()).map(|p| p.name.clone()).unwrap_or_default())).unwrap_or_default();
+        let js = |v: &str| serde_json::to_string(v).unwrap_or_default();
+        document::eval(&format!("window.__codecastReady = {ready}; window.__codecastError = {}; window.__codecastTitle = {}; window.__codecastPart = {};", js(&err), js(&title), js(&part)));
+    });
+
+    // render mode: `codecast video` shows and hides the part's title card
+    use_future(move || async move {
+        let mut ev = document::eval("window.__codecastCard = (on) => dioxus.send(!!on);");
+        while let Ok(on) = ev.recv::<bool>().await {
+            state.render_card.set(on);
+        }
     });
 
     // the Generate page's recording: status once, then follow a running job (it outlives the page)
@@ -876,6 +890,9 @@ fn App() -> Element {
                     side::SidePanel {}
                 }
             }
+            }
+            if render {
+                player::RenderCard {}
             }
             // sits right above the player bar, whatever its height
             if has_guide && loaded && !render && *state.ended.read() && state.has_topics() && state.plays_own() {

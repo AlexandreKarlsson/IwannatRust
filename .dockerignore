@@ -4,8 +4,8 @@ target
 **/target
 .git
 **/node_modules
-codecast/*.ogg
-codecast/*.mp4
+codecast/**/*.ogg
+codecast/**/*.mp4
 codecast-algorithms/*.ogg
 codecast-algorithms/*.mp4
 examples/*/codecast/*.ogg

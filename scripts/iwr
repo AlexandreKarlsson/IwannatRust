@@ -29,7 +29,7 @@ cat <<'MENU'
   🎤  voice  [P] [args]     Record a project's codecast/ with Kokoro TTS (Opus + cue times per part)
   🔍  summary [P] Text dump: modules, items, calls, block trees, views, guide steps
   🧪  test        Run tests and clippy
-  🎬  video  [P] [args]     Film each part of <P>/codecast/ as an MP4 (codecast video: records what --voice lacks, Docker if no Chromium)
+  🎬  video  [P] [args]     Film each part of <P>/codecast/ as an MP4, --join: one with chapters (codecast video: records what --voice lacks, Docker if no Chromium)
   🖼️  shot  [P]   Headless screenshot of the UI (needs google-chrome)
   🧹  clean       Remove build outputs
 MENU

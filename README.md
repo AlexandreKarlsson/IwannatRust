@@ -45,8 +45,8 @@ https://github.com/user-attachments/assets/REPLACE-WITH-NEW-VIDEO
 - 🔊 **Give it a voice**: natural voices recorded offline (Kokoro), two speakers, or the browser's;
   play at 0.75× to 2×.
 - 🇯🇵 **English and 日本語**: interface, built-in tours and tutorial, plus subtitles in a second language.
-- 🌐 **Share it**: a static site (`codecast export`) or one MP4 per part (`codecast video`), in
-  32 themes and 31 fonts.
+- 🌐 **Share it**: a static site (`codecast export`) or MP4s (`codecast video`: one per part, or
+  one per codecast with a chapter per part), in 32 themes and 31 fonts.
 - 🦀 **Rust, C, C++, Go and shell scripts**, mixed in one project if you like.
 
 No codecast yet? The built-in tour explains any project from its code.
@@ -100,7 +100,7 @@ codecast export PATH -o DIR   static site
 codecast brief  PATH          the code as compact text, for an AI (or you) to write a codecast
 codecast check  codecast.md   every reference must resolve
 codecast voice  codecast/     record the codecast with Kokoro
-codecast video  codecast/     film each recorded part as an MP4
+codecast video  codecast/     film each recorded part as an MP4 (--join: one MP4, a chapter per part)
 ```
 
 `scripts/iwr` with no argument lists everything. Full list: [docs/cli.md](docs/cli.md).
@@ -112,6 +112,7 @@ them in your repository's `.gitignore`:
 codecast/**/*.ogg
 codecast/**/*.times
 codecast/**/*.mp4
+codecast/**/*.chapters.txt
 ```
 
 Publish the videos elsewhere (a release, GitHub Pages) if you want to share them.

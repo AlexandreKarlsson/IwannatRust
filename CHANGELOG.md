@@ -8,6 +8,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `codecast video` took a part's video for up to date after the voice, size, fps, scale, crf,
+  lead or tail had changed, as long as it was newer than its recording and text. Each video now
+  keeps what it was filmed with in its `comment` tag and is filmed again when that differs
+  (videos filmed before this are filmed again once).
 - In a codecast, a cue that made the view wider or narrower without changing the `+` panel (a
   diagram or an empty selection hiding the details panel, a `|` side panel coming or going) left
   the camera aimed for the old size: the graph or its highlight sat off centre, often on the left
@@ -54,6 +58,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `codecast video --join` (`[video] join = true`): also one MP4 of the whole codecast or topic,
+  named after its folder, the parts end to end with a chapter each that players list and jump
+  to, and a `.chapters.txt` of `0:00 Name` lines for a video description. The parts' videos
+  stay, so changing one part films only that part again; joining copies the picture and takes
+  seconds.
+- `codecast video`: each part opens on a title card, its name in big letters (with its number,
+  the codecast's title and its plan line) in the codecast's theme and title font, that fades out
+  over the stage before the voice starts. 2.5 seconds by default; `--card S` / `[video] card`
+  change it, 0 turns it off.
 - A showcase topic, *IwannatRust in 90 seconds* (`codecast/00-in_90_seconds/`): every feature
   once on the tool's own code, filmed for the README.
 - Spoken text: initials people say as a word are said that way out of the box — `JSON` "jay son",

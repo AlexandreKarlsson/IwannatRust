@@ -109,10 +109,24 @@ fps = 30
 scale = 2.0               # device pixel ratio (default: height / 1080, at least 1: a full-HD layout, sharper at 4K)
 crf = 18                  # x264 quality, lower = better and bigger
 sub = "en"                # subtitle band under the picture (default: none, the stage fills the video)
+join = true               # also one MP4 of the whole codecast (or topic), a chapter per part
+card = 2.5                # seconds of the title card before each part (default 2.5; 0: none)
 ```
 
 **Videos.** `codecast video` films in the theme, fonts and colours set here, whatever the
 viewer's browser picked; without a `theme`, the default dark theme.
+
+**One video per codecast.** `codecast video` films one MP4 per part. With `join = true` (or
+`--join`) it then puts them end to end into one MP4 of the codecast, named after its folder
+(`codecast/00-in_90_seconds/00-in_90_seconds_en.mp4`), with a chapter per part that players
+list and jump to, and a `…_en.chapters.txt` of `0:00 Name` lines to paste into a video
+description (YouTube reads chapters there, not in the file). The parts' videos stay: changing
+one part films only that part again, and joining takes seconds.
+
+**Title cards.** Each part opens on a title card: its name in big letters, with its number, the
+codecast's title and its `plan:` line, in the title font. It holds 2.5 seconds, then fades out
+over the stage before the voice starts, so the joined video shows where each part begins.
+`card = 4` holds it longer; `card = 0` (or `--card 0`) films without it.
 
 **Defaults, not chains.** A value is applied the first time a browser opens the codecast, and
 again whenever the author changes it; a setting the viewer changes afterwards is kept. With
